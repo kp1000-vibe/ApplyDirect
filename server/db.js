@@ -32,6 +32,9 @@ for (const [t, cols] of [['saved', 'job_id, stage, note, saved_at'], ['analyses'
   else db.exec(make);
 }
 if (!has('outreach', 'user_id')) db.exec("ALTER TABLE outreach ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'");
+/** A record number that two copies of the app will not both pick. It grows with time, so ordering by it still works. */
+let lastId = 0;
+export const newId = () => lastId = Math.max(lastId + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000));
 export const now = () => new Date().toISOString();
 export const get = (sql, ...a) => db.prepare(sql).get(...a);
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

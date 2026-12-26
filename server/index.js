@@ -1,9 +1,10 @@
 import http from 'node:http';
+import { waitUntil } from '@vercel/functions'; // does nothing outside Vercel
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { all, db, get, kv, now, run, setKv } from './db.js';
+import { all, db, get, kv, newId, now, run, setKv } from './db.js';
 import * as J from './jobs.js';
 import * as TS from './theirstack.js';
 import { isFunded } from './funded.js';
@@ -15,6 +16,7 @@ import * as alerts from './alerts.js';
 import * as CV from './cv.js';
 import { hosted } from './hosted.js';
 import * as plan from './plan.js';
+import * as store from './store.js';
 import { MAX_PLACES, placesNote, splitPlaces, suggest } from './places.js';
 import { emptyPrefs, readResume, ruleProfile } from './profile.js';
 import { achievementsFor, category, DEFAULT_WEIGHTS, FACTOR_LABEL, grade, score, total } from './score.js';
@@ -74,7 +76,7 @@ const researchPeople = (id, quick) => going.get(id) ?? going.set(id, lookUp(id, 
 async function lookUp(id, quick = false) {
   const j = await J.withDetail(must(id)), r = quick ? await ai.findManager(j, reportingLine(j.description ?? '')?.title) : await ai.findPeople(j);
   for (const old of peopleOf(j.id)) if (old.addedBy === 'ai') run('DELETE FROM people WHERE id=?', old.id);
-  for (const x of r.people) run('INSERT INTO people(job_id,name,data,at) VALUES(?,?,?,?)', j.id, x.name, JSON.stringify(x), now());
+  for (const x of r.people) run('INSERT INTO people(id,job_id,name,data,at) VALUES(?,?,?,?,?)', newId(), j.id, x.name, JSON.stringify(x), now());
   run('INSERT OR REPLACE INTO research VALUES(?,?,?)', j.id, r.summary + (r.dropped ? ` ${r.dropped} suggested ${r.dropped === 1 ? 'person was' : 'people were'} left out because no source page supported them.` : ''), now());
   return r.people;
 }
@@ -91,7 +93,7 @@ async function runBulk(ids, quick) {
       catch (e) { bulk.error = ai.explain(e).message; bulk.stop = true; return; }
       bulk.done++;
     });
-  } finally { bulk.running = false; }
+  } finally { await store.push().catch(() => {}); bulk.running = false; }
 }
 // A staffing firm hides the real employer, so its listings cannot lead to a hiring manager.
 const isAgency = j => kv('agencies', []).includes(j.company.toLowerCase()) || /staffing|recruit(ing|ment|ers)|talent (partners|solutions|group)|cybercoders|robert half|jobot|\bmotion recruitment\b|programmers\.io/i.test(j.company);
@@ -180,7 +182,7 @@ async function search(b) {
     // Jobs with a hiring manager to contact are unlocked first, then ones that name who posted them. "hold" waits while new jobs are about to be fetched.
     const rank = j => j.who.contract ? 3 : recent(j) && j.who.manager?.linkedinUrl ? 0 : recent(j) && j.who.poster ? 1 : 2;
     const order = results.map((j, i) => ({ j, i, r: rank(j) })).sort((x, y) => x.r - y.r || x.i - y.i).map(x => x.j);
-    const seen = new Set(plan.open(order, b.hold > 0 && known.first < b.hold).map(j => j.id)), hidden = results.filter(j => !seen.has(j.id));
+    const seen = new Set((await store.alone(`unlock:${uid()}`, () => plan.open(order, b.hold > 0 && known.first < b.hold))).map(j => j.id)), hidden = results.filter(j => !seen.has(j.id));
     results = results.filter(j => seen.has(j.id));
     locked = { count: Math.max(0, count - results.length), strong: hidden.filter(j => j.fit?.grade === 'A').length, good: hidden.filter(j => j.fit?.grade === 'B').length };
   }
@@ -223,7 +225,7 @@ const routes = {
     alerts.save({ every: b.every, role, place }, forAlerts.match); return { alert: alerts.current() };
   },
   'GET /api/state': async () => ({
-    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), hosted: hosted(), plan: plan.premium() ? { premium: true } : { premium: false, daily: plan.DAILY, left: plan.left() }, alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
+    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), hosted: hosted(), lasting: !hosted() || store.on(), plan: plan.premium() ? { premium: true } : { premium: false, daily: plan.DAILY, left: plan.left() }, alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
     boards: all('SELECT id,source,company,fetched_at,error,jobs,custom FROM boards ORDER BY company'), levels: LEVELS, families: FAMILY_NAMES, locations: LOCATIONS, factorLabels: FACTOR_LABEL, defaults: DEFAULT_WEIGHTS,
     counts: { jobs: get("SELECT count(*) n FROM jobs WHERE status!='closed' AND (posted_at IS NULL OR posted_at>=?)", J.oldest()).n, saved: get('SELECT count(*) n FROM saved WHERE user_id=?', uid()).n, people: get('SELECT count(*) n FROM people').n },
   }),
@@ -277,7 +279,7 @@ const routes = {
     if (bulkOf().running) throw bad('Research is already running.', 409);
     const ids = arr(b.ids, 20).filter(id => J.job(id) && plan.canSee(id) && !get('SELECT 1 x FROM research WHERE job_id=?', id));
     if (ids.length) auth.spend('managers', ids.length);
-    if (ids.length) runBulk(ids, !!b.quick).catch(console.error);
+    if (ids.length) waitUntil(runBulk(ids, !!b.quick).catch(console.error));
     return { started: ids.length };
   },
   'POST /api/people/stop': async () => { bulkOf().stop = true; return {}; },
@@ -288,7 +290,7 @@ const routes = {
     const rel = ['confirmed_hiring_manager', 'likely_decision_maker', 'team_contact', 'recruiter', 'job_poster'].includes(b.relationship) ? b.relationship : 'team_contact';
     if (rel === 'confirmed_hiring_manager' && !src && !post) throw bad('Add the link that shows this person is hiring, or choose a different relationship.');
     const x = { name, title: str(b.title), company: j.company, team: null, linkedinUrl: li, relationship: rel, confidence: rel === 'confirmed_hiring_manager' ? 'High' : src || post ? 'Medium' : 'Low', why: str(b.why, 600), evidence: src || post ? [{ url: src ?? post, claim: 'Source you added', title: null }] : [], posts: post ? [{ url: post, date: str(b.postDate, 20) || null, kind: /linkedin\./i.test(post) ? 'linkedin_post' : 'article', summary: str(b.postSummary, 600) || 'Link you added', relevance: '', starter: '' }] : [], addedBy: 'you' };
-    run('INSERT INTO people(job_id,name,data,at) VALUES(?,?,?,?)', j.id, name, JSON.stringify(x), now());
+    run('INSERT INTO people(id,job_id,name,data,at) VALUES(?,?,?,?,?)', newId(), j.id, name, JSON.stringify(x), now());
     return { people: peopleFor(j) };
   },
   'DELETE /api/person': async (_, url) => { run('DELETE FROM people WHERE id=?', +url.searchParams.get('id')); return {}; },
@@ -318,7 +320,7 @@ const routes = {
     if (b.ai) auth.spend('emails');
     const d = b.ai ? { ...await ai.aiOutreach(p, j, person, achievementsFor(p, j, 5)), by: 'ai' } : templateOutreach(p, j, person);
     run('DELETE FROM outreach WHERE user_id=? AND job_id=? AND person_id IS ?', uid(), j.id, person?.id ?? null);
-    const r = run('INSERT INTO outreach(user_id,job_id,person_id,data,at) VALUES(?,?,?,?,?)', uid(), j.id, person?.id ?? null, JSON.stringify({ ...d, to: person?.name ?? null }), now());
+    const r = run('INSERT INTO outreach(id,user_id,job_id,person_id,data,at) VALUES(?,?,?,?,?,?)', newId(), uid(), j.id, person?.id ?? null, JSON.stringify({ ...d, to: person?.name ?? null }), now());
     return { outreach: { id: Number(r.lastInsertRowid), personId: person?.id ?? null, to: person?.name ?? null, ...d } };
   },
   'PUT /api/outreach': async b => {
@@ -385,21 +387,24 @@ const port = +process.env.PORT || 4173;
 /** Answers one request. Online, api/index.js checks the password first. */
 export const handle = async (req, res) => {
   const send = (status, body, type = 'application/json') => { res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+  let synced = false;
   try {
     const url = new URL(req.url, 'http://localhost'), host = (req.headers.host ?? '').replace(/:\d+$/, '');
     // This app holds a resume, so refuse other sites and rebinding hosts.
     if (!hosted() && !['localhost', '127.0.0.1'].includes(host) && !(auth.on() && host === auth.appUrl().hostname)) return send(403, { error: 'Forbidden' });
     if (req.method !== 'GET' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(403, { error: 'Forbidden' });
+    // Newer rows come in first. Place suggestions use none.
+    if (/^\/(auth|api)\//.test(url.pathname) && url.pathname !== '/api/places') { await store.pull(); synced = true; }
     if (url.pathname.startsWith('/auth/')) {
-      const go = await auth.visit(req, url); if (!go) return send(404, 'Not found', 'text/plain');
+      const go = await auth.visit(req, url); await store.push(); if (!go) return send(404, 'Not found', 'text/plain');
       res.writeHead(302, { location: go.to, 'set-cookie': go.cookies, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); return res.end();
     }
     if (url.pathname.startsWith('/api/')) {
       const route = `${req.method} ${url.pathname}`, user = auth.on() ? auth.userOf(req) : { id: 'local' };
       if (route === 'GET /api/session') return send(200, { signIn: auth.available(), user: auth.on() && user ? { name: user.name, email: user.email } : null });
-      if (route === 'POST /api/signout') { res.setHeader('set-cookie', auth.signOut(req)); return send(200, {}); }
+      if (route === 'POST /api/signout') { res.setHeader('set-cookie', auth.signOut(req)); await store.push(); return send(200, {}); }
       // Works from an email without signing in. The token is random and only turns that alert off.
-      if (route === 'POST /api/alert/off') return alerts.stop(url.searchParams.get('token')) ? send(200, {}) : send(404, { error: 'This alert is already off.' });
+      if (route === 'POST /api/alert/off') { const off = alerts.stop(url.searchParams.get('token')); await store.push(); return off ? send(200, {}) : send(404, { error: 'This alert is already off.' }); }
       if (!user) return send(401, { error: 'Sign in to continue.', signIn: true });
       const fn = !auth.on() && !hosted() || SIGNED_IN.has(route) ? routes[route] : null; if (!fn) return send(404, { error: 'Not found' });
       const chunks = []; let size = 0;
@@ -407,6 +412,7 @@ export const handle = async (req, res) => {
       const raw = Buffer.concat(chunks); let body = {};
       if (raw.length && /json/.test(req.headers['content-type'] ?? '')) try { body = JSON.parse(raw); } catch { throw bad('Invalid request.'); }
       const out = await auth.asUser(user, () => fn(body ?? {}, url, raw));
+      if (synced) await store.push(); // saved before the answer goes out
       if (out instanceof Download) { res.writeHead(200, { 'content-type': out.type, 'content-disposition': `attachment; filename="${out.name}"`, 'content-length': out.data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(out.data); }
       return send(200, out);
     }
@@ -414,6 +420,7 @@ export const handle = async (req, res) => {
     if (!file.startsWith(PUBLIC + path.sep)) return send(404, 'Not found', 'text/plain');
     send(200, await readFile(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
   } catch (e) {
+    if (synced) await store.push().catch(() => {}); // what was used before the failure still counts
     if (e.code === 'ENOENT') return send(404, 'Not found', 'text/plain');
     const x = ai.explain(e); if (!x.status) console.error(e);
     send(x.status ?? 500, { error: x.status ? x.message : 'Something went wrong. Check the server window for details.' });

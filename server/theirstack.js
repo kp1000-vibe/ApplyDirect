@@ -1,5 +1,5 @@
 // TheirStack: job postings that name the person who posted them. Each job returned costs one TheirStack credit.
-import { all, get, kv, now, run, setKv, tx } from './db.js';
+import { all, get, kv, now, run, setKv, tx, newId } from './db.js';
 import { MAX_AGE, oldest } from './jobs.js';
 import { isStage, learn, STAGES } from './funded.js';
 import { LISTED_NAMES } from './listed.js';
@@ -112,7 +112,7 @@ export async function importJobs(q) {
       for (const p of team.slice(0, 4)) {
         const name = p.full_name.trim().slice(0, 120);
         if (get('SELECT 1 x FROM people WHERE job_id=? AND lower(name)=lower(?)', id, name)) continue;
-        run('INSERT INTO people(job_id,name,data,at) VALUES(?,?,?,?)', id, name, JSON.stringify({ name, title: (p.role ?? '').trim().slice(0, 200) || 'Title not listed', company, team: null, linkedinUrl: linkedin(p.linkedin_url), relationship: 'job_poster', confidence: 'Medium', why: 'TheirStack lists them as the person who posted this job. That is often a recruiter, not the future manager.', evidence: [{ url: source, claim: 'Listed by TheirStack in the hiring team for this posting.', title: 'Job posting' }], posts: [], addedBy: 'theirstack' }), at);
+        run('INSERT INTO people(id,job_id,name,data,at) VALUES(?,?,?,?,?)', newId(), id, name, JSON.stringify({ name, title: (p.role ?? '').trim().slice(0, 200) || 'Title not listed', company, team: null, linkedinUrl: linkedin(p.linkedin_url), relationship: 'job_poster', confidence: 'Medium', why: 'TheirStack lists them as the person who posted this job. That is often a recruiter, not the future manager.', evidence: [{ url: source, claim: 'Listed by TheirStack in the hiring team for this posting.', title: 'Job posting' }], posts: [], addedBy: 'theirstack' }), at);
       }
       ids.push(id);
     }

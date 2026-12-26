@@ -107,7 +107,14 @@ Set `SERPER_API_KEY` in `.env` and restart to make "Find hiring managers" use Go
 
 A private copy for one person can run on Vercel. Import the GitHub repository there and add `APP_PASSWORD` (at least 12 characters) as an environment variable. The browser asks for it, with any user name, and nothing opens without it.
 
-This copy is temporary. Vercel has no lasting disk, so the resume, saved jobs and drafts are kept in `/tmp` and disappear when Vercel restarts or adds an instance. Job alerts are off. Keep `THEIRSTACK_API_KEY` out of it, because paid jobs would be lost and bought again. Real users need a lasting database and sign-in first.
+Vercel has no lasting disk, so private data is kept in Supabase:
+
+1. Create a Supabase project and run `supabase/schema.sql` in its SQL editor.
+2. In Vercel, add `SUPABASE_URL` (`https://<project>.supabase.co`) and `SUPABASE_SECRET_KEY` (Supabase, Project settings, API keys, Secret keys), then deploy again.
+
+Each request first loads newer rows into the fast local database, and saves changed rows before it answers (`server/store.js`). If Supabase cannot be reached, the request fails instead of losing data. The secret key opens everything, so set it only in Vercel. Public keys can reach nothing. Jobs from company boards are not kept, because they are free to fetch again. Every new instance loads all saved rows, which suits a small number of users; load per user before growing much larger.
+
+Without both settings the copy is temporary, and it says so under the search box. Then keep `THEIRSTACK_API_KEY` out of it, because paid jobs would be lost and bought again. Job alerts are off online.
 
 ## Before shipping to real users
 

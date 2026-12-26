@@ -1,4 +1,4 @@
-// The online copy on Vercel. One shared password protects everything, and data is temporary.
+// The online copy on Vercel. One shared password protects everything, and data lasts only with Supabase set up (see store.js).
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 export const hosted = () => !!process.env.VERCEL;
