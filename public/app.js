@@ -64,7 +64,7 @@ function drawForm() {
 function drawTop() {
   $('#account').innerHTML = me ? put(h`<span title="${me.email ?? ''}">${me.name}</span><button class="plain" data-act="signout">Sign out</button>`) : '';
   $('#resume').innerHTML = put(S.resumeName ? h`<span title="${S.resumeName}">${S.resumeName}</span><button class="plain" data-act="cv">Build ATS resume</button><button class="plain" data-act="resume">Replace</button><button class="plain" data-act="forget">Remove</button>` : h`<button class="add" data-act="resume">Add your resume</button>`);
-  $('#hint').textContent = (S.hosted ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies are already saved.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
+  $('#hint').textContent = (S.hosted ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies or VC-funded startups are already saved.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
 }
 const refresh = async () => { S = await api('GET', 'state'); drawTop(); };
 
@@ -91,7 +91,7 @@ function row(j) {
   return h`<article class="job ${f ? '' : 'plainrow'}" data-id="${j.id}">
     ${f ? h`<div class="grade ${f.grade}" role="img" aria-label="Grade ${f.grade}, ${f.score} out of 100" title="${f.score} out of 100">${f.grade}</div>` : ''}
     <div class="info"><h3>${j.title}${mine() && isNew(j) ? h` <span class="new">New</span>` : ''}</h3><p>${j.company}, ${j.location}</p>
-      <p class="mute small">${[j.who.contract && 'Contract', pay(j.comp), day(j.posted_at), j.status === 'verified' ? 'open on the company site' : 'check that it is still open'].filter(Boolean).join(' · ')}</p>
+      <p class="mute small">${[j.startup && 'VC-funded startup', j.who.contract && 'Contract', pay(j.comp), day(j.posted_at), j.status === 'verified' ? 'open on the company site' : 'check that it is still open'].filter(Boolean).join(' · ')}</p>
       ${why.length || f?.gap ? h`<div class="why small">${why.map(g => h`<p><b>${g.label}:</b> ${g.text}</p>`)}${f.gap ? h`<p class="mute"><b>Gap:</b> ${f.gap.label.toLowerCase()} (${f.gap.text})</p>` : ''}</div>` : ''}
       <div class="why small">${people(j)}</div></div>
     <div class="acts"><a class="btn pri" href="${j.url}" target="_blank" rel="noopener">${onBoard(j.url) ? 'Open job posting' : 'Apply on company site'}</a><button data-act="mail" aria-expanded="false">Draft email</button><button data-act="cv">Build resume</button></div>
@@ -127,7 +127,7 @@ function alertBox() {
     : `${n ? `${plural(n, 'new job')} found ${when(a.foundAt)}, marked New. ` : ''}Next check: ${when(a.nextAt, true)}. ${a.mail ? `New jobs are emailed to ${a.mail}.` : 'New jobs are marked here. Email is not set up yet.'}${me ? '' : ' If ApplyDirect is closed then, it checks when you next start it.'}`;
   return h`<div class="row"><b id="al">Job alerts</b><div class="seg" role="group" aria-labelledby="al">${['off', 'daily', 'weekly'].map(x => h`<button data-act="alert" data-every="${x}" aria-pressed="${x === on}">${x[0].toUpperCase() + x.slice(1)}</button>`)}</div>${n && !mine() ? h`<button data-act="shownew">Show ${plural(n, 'new job')}</button>` : ''}</div><p class="mute small">${text}</p>${a.error && mine() ? h`<p class="bad small">The last email was not sent. ${a.error}</p>` : ''}`;
 }
-const groups = list => [['Public companies', j => j.listed && !j.who.contract], ['Other companies', j => !j.listed && !j.who.contract], ['Contract jobs', j => j.who.contract]].map(([name, test]) => { const l = list.filter(test); return l.length ? h`<h3 class="group">${name}</h3>${l.map(row)}` : ''; });
+const groups = list => [['Public companies and VC-funded startups', j => j.listed && !j.who.contract], ['Other companies', j => !j.listed && !j.who.contract], ['Contract jobs', j => j.who.contract]].map(([name, test]) => { const l = list.filter(test); return l.length ? h`<h3 class="group">${name}</h3>${l.map(row)}` : ''; });
 function draw(note = '') {
   document.body.classList.add('found');
   const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready);

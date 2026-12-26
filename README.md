@@ -66,7 +66,7 @@ Each search fetches up to 25 new jobs. Set `JOBS_PER_SEARCH` in `.env` to a lowe
 
 ## Public companies first
 
-Results list companies on Nasdaq, NYSE and NYSE American first, then other companies, then contract jobs, with the best match leading each group. Penny stocks (under $5 a share) and staffing firms are not in the first group. New searches ask TheirStack for these companies before others. The list is `server/listed.json`, built from https://github.com/rreichel3/US-Stock-Symbols. Prices change, so rebuild it now and then with `npm run update-companies` and restart. Brands with a different stock market name are in `server/listed.js`.
+Results list companies on Nasdaq, NYSE and NYSE American, together with VC-funded startups, first, then other companies, then contract jobs, with the best match leading each group. Penny stocks (under $5 a share) and staffing firms are not in the first group. New searches ask TheirStack for public companies (half of the credits), then VC-funded startups by funding stage, then others. Startups come from `server/funded.json`: Wikipedia's current unicorns (CC BY-SA 4.0) and active Y Combinator companies with 10 or more people (50 for one-word names). Refresh it with `npm run update-startups`. A few more are in `server/funded.js`, and funding stages TheirStack returns are remembered. The list is `server/listed.json`, built from https://github.com/rreichel3/US-Stock-Symbols. Prices change, so rebuild it now and then with `npm run update-companies` and restart. Brands with a different stock market name are in `server/listed.js`.
 
 ## Resume builder
 

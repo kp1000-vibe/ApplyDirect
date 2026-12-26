@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { all, db, get, kv, now, run, setKv } from './db.js';
 import * as J from './jobs.js';
 import * as TS from './theirstack.js';
+import { isFunded } from './funded.js';
 import { isListed } from './listed.js';
 import * as serper from './serper.js';
 import * as ai from './ai.js';
@@ -107,7 +108,7 @@ function whoFor(j, description) {
 const brief = (j, p, saved) => {
   const f = p ? fitFor(p, j) : null, { description, ...rest } = j;
   const target = (p?.prefs?.companies ?? []).some(c => norm(j.company) === norm(c));
-  return { ...rest, listed: isListed(j.company) && !isAgency(j), target, saved: saved.get(j.id)?.stage ?? null, contacts: get('SELECT count(*) n FROM people WHERE job_id=?', j.id).n, contact: contactFor(j), who: whoFor(j, description), fit: f && { score: f.score, category: f.category, by: f.by, grade: grade(f.score), good: f.good.slice(0, 4), gap: f.gaps[0] ?? null } };
+  return { ...rest, listed: (isListed(j.company) || isFunded(j.company)) && !isAgency(j), startup: isFunded(j.company), target, saved: saved.get(j.id)?.stage ?? null, contacts: get('SELECT count(*) n FROM people WHERE job_id=?', j.id).n, contact: contactFor(j), who: whoFor(j, description), fit: f && { score: f.score, category: f.category, by: f.by, grade: grade(f.score), good: f.good.slice(0, 4), gap: f.gaps[0] ?? null } };
 };
 const must = id => J.job(String(id ?? '')) ?? (() => { throw bad('That job is no longer in the list.', 404); })();
 const arr = (x, n = 30) => (Array.isArray(x) ? x : []).map(v => String(v).trim().slice(0, 600)).filter(Boolean).slice(0, n);
@@ -147,8 +148,9 @@ async function search(b) {
   const count = found.length;
   // Rank on title, level and preferences first, then read full descriptions for the best of them.
   if (p) found = found.map(j => ({ j, r: J_rank(p, j) })).sort((a, b) => b.r - a.r).map(x => x.j);
-  // Recent postings are read first, Public companies before others.
-  const turn = j => (recent(j) ? 0 : 2) + (isListed(j.company) ? 0 : 1);
+  // Recent postings are read first, public companies and VC-funded startups before others.
+  const first = new Map(), top_ = c => first.get(c) ?? first.set(c, isListed(c) || isFunded(c)).get(c);
+  const turn = j => (recent(j) ? 0 : 2) + (top_(j.company) ? 0 : 1);
   found = found.map((j, i) => ({ j, i, t: turn(j) })).sort((a, b) => a.t - b.t || a.i - b.i).map(x => x.j);
   // Jobs with a named contact are always included, however far down they rank.
   const withName = new Set(b.everything || namedOnly() ? found.filter(namedTest()).map(j => j.id) : []);
@@ -163,7 +165,7 @@ async function search(b) {
   });
   if (want.length) results.sort((a, b) => b.similar.hit - a.similar.hit);
   else if (p) results.sort((a, b) => b.fit.score - a.fit.score);
-  // Public companies come first and contract work last. Within each group the best match leads.
+  // Public companies and VC-funded startups come first and contract work last. Within each group the best match leads.
   const place = r => r.who.contract ? 2 : r.listed ? 0 : 1;
   results.sort((a, b) => place(a) - place(b));
   if (b.everything) results = results.map(r => ({ ...r, ready: !r.who.contract && recent(r) && !!r.who.manager?.linkedinUrl, recent: recent(r) }));
@@ -192,7 +194,7 @@ const cvView = r => { const d = JSON.parse(r.data), p = CV.pagesOf(d.cv, d.size)
 export const forAlerts = {
   match: q => J.find(asked(q)).filter(j => recent(j) && !J.isContract(j)),
   async describe(rows, n) {
-    const p = profile(), rank = j => (isListed(j.company) ? 10 : 0) + (p ? J_rank(p, j) : j.fit * 6), out = [];
+    const p = profile(), rank = j => (isListed(j.company) || isFunded(j.company) ? 10 : 0) + (p ? J_rank(p, j) : j.fit * 6), out = [];
     await J.pool(rows.map((j, i) => ({ j, i })).sort((a, b) => rank(b.j) - rank(a.j) || a.i - b.i).slice(0, n), 5, async ({ j }) => { const d = { ...await J.withDetail(J.job(j.id)), also: j.also }, f = p && fitFor(p, d); out.push({ title: d.title, company: d.company, location: d.location, url: httpUrl(d.url) ?? auth.appUrl().origin, grade: f ? grade(f.score) : null, manager: whoFor(d, d.description).manager?.name ?? null, score: f?.score ?? 0 }); });
     return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.url.localeCompare(b.url));
   },

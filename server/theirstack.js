@@ -1,6 +1,7 @@
 // TheirStack: job postings that name the person who posted them. Each job returned costs one TheirStack credit.
 import { all, get, kv, now, run, setKv, tx } from './db.js';
 import { MAX_AGE, oldest } from './jobs.js';
+import { isStage, learn, STAGES } from './funded.js';
 import { LISTED_NAMES } from './listed.js';
 import { resolve, STATES } from './places.js';
 import { family, level, norm, titlesFor } from './text.js';
@@ -79,20 +80,22 @@ export async function importJobs(q) {
   if (!patterns.length) throw fail('Enter a role to search for.', 400);
   const seen = kv('tsSeen', []), groups = await requests(q);
   if (!groups.length) throw fail('A remote location and a hybrid or on-site arrangement cannot both apply. Change one of them.', 400);
-  // Public companies are asked for first. Other employers fill what is left, unless only public ones are wanted.
-  const passes = q.company ? [{}] : [{ company_name_case_insensitive_or: LISTED_NAMES }, ...(q.listedOnly ? [] : [{}])];
+  // Public companies get half, then VC-funded startups. Other employers fill what is left, unless only the first two are wanted.
+  const passes = q.company ? [{}] : [{ company_name_case_insensitive_or: LISTED_NAMES }, { funding_stage_or: STAGES }, ...(q.listedOnly ? [] : [{}])];
   const rows = []; let problem = null, left = PER_IMPORT;
-  fetching: for (const who of passes) {
+  fetching: for (const [n, who] of passes.entries()) {
+    let share = passes.length > 1 && !n ? Math.ceil(left / 2) : left;
     for (const [i, g] of groups.entries()) {
-      const limit = Math.ceil(left / (groups.length - i)); if (!limit) break fetching;
+      const limit = Math.ceil(share / (groups.length - i)); if (!left) break fetching; if (!limit) break;
       let r;
       try { r = await call('/v1/jobs/search', { page: 0, limit, job_title_pattern_or: patterns, posted_at_max_age_days: Math.min(q.days || MAX_AGE, MAX_AGE), is_closed: false, property_exists_and: ['hiring_team'], ...who, ...(q.company && { company_name_partial_match_or: [q.company] }), job_id_not: [...seen, ...rows.map(x => x.id)].slice(-2000), ...g }); }
       // Keep what was already paid for if a later request fails.
       catch (e) { if (!rows.length) throw e; problem = e.message; break fetching; }
-      rows.push(...(r.data ?? [])); left = Math.max(0, PER_IMPORT - rows.length);
+      rows.push(...(r.data ?? [])); share = Math.max(0, share - (r.data?.length ?? 0)); left = Math.max(0, PER_IMPORT - rows.length);
     }
   }
   state.at = 0; // the balance has changed
+  learn(rows.filter(j => isStage(j.company_object?.funding_stage)).map(j => j.company_object?.name ?? j.company ?? ''));
   const ids = [], at = now(), agencies = new Set(kv('agencies', []));
   tx(() => {
     for (const j of rows) {

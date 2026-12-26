@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.js",
     "update-companies": "node server/update-listed.js",
+    "update-startups": "node server/update-funded.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
