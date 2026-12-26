@@ -95,6 +95,12 @@ Put each client ID and secret in `.env` and restart. Online, set `APP_URL` to th
 
 Set `SERPER_API_KEY` in `.env` and restart to make "Find hiring managers" use Google results from [serper.dev](https://serper.dev) instead of Claude's web search. Each job uses 3 to 5 Serper searches. It sends the company, job title and function, never your resume.
 
+## Vercel
+
+A private copy for one person can run on Vercel. Import the GitHub repository there and add `APP_PASSWORD` (at least 12 characters) as an environment variable. The browser asks for it, with any user name, and nothing opens without it.
+
+This copy is temporary. Vercel has no lasting disk, so the resume, saved jobs and drafts are kept in `/tmp` and disappear when Vercel restarts or adds an instance. Job alerts are off. Keep `THEIRSTACK_API_KEY` out of it, because paid jobs would be lost and bought again. Real users need a lasting database and sign-in first.
+
 ## Before shipping to real users
 
 - [ ] Remove the line under the search box: "A search uses up to N of your N TheirStack credits, and none if..." (`drawTop` in `public/app.js`)

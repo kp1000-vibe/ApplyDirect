@@ -12,6 +12,7 @@ import * as ai from './ai.js';
 import * as auth from './auth.js';
 import * as alerts from './alerts.js';
 import * as CV from './cv.js';
+import { hosted } from './hosted.js';
 import { MAX_PLACES, placesNote, splitPlaces, suggest } from './places.js';
 import { emptyPrefs, readResume, ruleProfile } from './profile.js';
 import { achievementsFor, category, DEFAULT_WEIGHTS, FACTOR_LABEL, grade, score, total } from './score.js';
@@ -128,6 +129,8 @@ const SHOW = 60;
 /** Posted within the last 30 days. Undated postings do not count as recent. */
 const RECENT = 30, recent = j => !!j.posted_at && Math.floor((Date.now() - Date.parse(j.posted_at)) / 864e5) <= RECENT;
 async function search(b) {
+  // A new online copy starts empty, so the first search waits for company job boards to load.
+  if (hosted()) for (let i = 0; i < 100 && J.sync.running; i++) await new Promise(r => setTimeout(r, 250));
   const q = asked(b), me = profile(), saved = savedMap();
   // The place searched for counts as the preferred location unless the profile names its own.
   const p = me && q.places.length && !me.prefs.locations.length ? { ...me, prefs: { ...me.prefs, locations: q.places } } : me;
@@ -189,11 +192,12 @@ export const forAlerts = {
 const routes = {
   'PUT /api/alert': async b => {
     const role = str(b.role, 100), place = splitPlaces(b.place).join('; '); if (!['off', 'daily', 'weekly'].includes(b.every)) throw bad('Choose off, daily or weekly.');
+    if (hosted() && b.every !== 'off') throw bad('Job alerts do not run on this online copy.');
     if (b.every !== 'off' && !role) throw bad('Enter a role first.');
     alerts.save({ every: b.every, role, place }, forAlerts.match); return { alert: alerts.current() };
   },
   'GET /api/state': async () => ({
-    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
+    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), hosted: hosted(), alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
     boards: all('SELECT id,source,company,fetched_at,error,jobs,custom FROM boards ORDER BY company'), levels: LEVELS, families: FAMILY_NAMES, locations: LOCATIONS, factorLabels: FACTOR_LABEL, defaults: DEFAULT_WEIGHTS,
     counts: { jobs: get("SELECT count(*) n FROM jobs WHERE status!='closed' AND (posted_at IS NULL OR posted_at>=?)", J.oldest()).n, saved: get('SELECT count(*) n FROM saved WHERE user_id=?', uid()).n, people: get('SELECT count(*) n FROM people').n },
   }),
@@ -351,12 +355,13 @@ const routes = {
 const SIGNED_IN = new Set(['GET /api/state', 'POST /api/resume', 'DELETE /api/profile', 'POST /api/search', 'POST /api/theirstack', 'GET /api/job', 'POST /api/people/bulk', 'POST /api/outreach', 'PUT /api/outreach', 'PUT /api/alert', 'GET /api/places', 'GET /api/cv', 'POST /api/cv', 'GET /api/cv/file']);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const port = +process.env.PORT || 4173;
-export const server = http.createServer(async (req, res) => {
+/** Answers one request. Online, api/index.js checks the password first. */
+export const handle = async (req, res) => {
   const send = (status, body, type = 'application/json') => { res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
   try {
     const url = new URL(req.url, 'http://localhost'), host = (req.headers.host ?? '').replace(/:\d+$/, '');
     // This app holds a resume, so refuse other sites and rebinding hosts.
-    if (!['localhost', '127.0.0.1'].includes(host) && !(auth.on() && host === auth.appUrl().hostname)) return send(403, { error: 'Forbidden' });
+    if (!hosted() && !['localhost', '127.0.0.1'].includes(host) && !(auth.on() && host === auth.appUrl().hostname)) return send(403, { error: 'Forbidden' });
     if (req.method !== 'GET' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(403, { error: 'Forbidden' });
     if (url.pathname.startsWith('/auth/')) {
       const go = await auth.visit(req, url); if (!go) return send(404, 'Not found', 'text/plain');
@@ -386,7 +391,8 @@ export const server = http.createServer(async (req, res) => {
     const x = ai.explain(e); if (!x.status) console.error(e);
     send(x.status ?? 500, { error: x.status ? x.message : 'Something went wrong. Check the server window for details.' });
   }
-});
+};
+export const server = http.createServer(handle);
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const at = auth.appUrl(); // stops here if the address is unsafe
   server.listen(port, '127.0.0.1', () => console.log(`ApplyDirect is running at ${at.origin}. Sign-in: ${auth.available().map(a => a.label).join(' and ') || 'not set up'}.`));

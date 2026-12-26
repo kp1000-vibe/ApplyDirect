@@ -64,7 +64,7 @@ function drawForm() {
 function drawTop() {
   $('#account').innerHTML = me ? put(h`<span title="${me.email ?? ''}">${me.name}</span><button class="plain" data-act="signout">Sign out</button>`) : '';
   $('#resume').innerHTML = put(S.resumeName ? h`<span title="${S.resumeName}">${S.resumeName}</span><button class="plain" data-act="cv">Build ATS resume</button><button class="plain" data-act="resume">Replace</button><button class="plain" data-act="forget">Remove</button>` : h`<button class="add" data-act="resume">Add your resume</button>`);
-  $('#hint').textContent = canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies are already saved.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.theirstack.reason}`;
+  $('#hint').textContent = (S.hosted ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies are already saved.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
 }
 const refresh = async () => { S = await api('GET', 'state'); drawTop(); };
 
@@ -133,7 +133,7 @@ function draw(note = '') {
   const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready);
   main.innerHTML = put(h`<div class="head"><h2>${top.length ? `${plural(top.length, 'recent job')} with a hiring manager to contact` : 'No recent jobs with a hiring manager to contact yet'}</h2>
     <p class="mute small">Posted in the last 30 days, with the likely hiring manager's LinkedIn profile.${S.profile ? '' : ' Add your resume to grade jobs A to F.'}</p>
-    ${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}<div id="alerts">${alertBox()}</div><div id="managers">${managersBar()}</div></div>
+    ${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}${S.hosted ? '' : h`<div id="alerts">${alertBox()}</div>`}<div id="managers">${managersBar()}</div></div>
     ${groups(top)}
     <section class="rest">${rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : h`<p class="mute">${top.length ? 'That is everything found so far.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
     ${restOpen ? groups(rest) : ''}

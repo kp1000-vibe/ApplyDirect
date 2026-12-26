@@ -7,7 +7,7 @@ import { family, level, norm } from './text.js';
 
 const API = 'https://api.theirstack.com';
 // New jobs requested per search. 25 is the free plan's limit per page; JOBS_PER_SEARCH in .env can lower it.
-export const PER_IMPORT = Math.min(25, Math.max(1, Math.floor(+process.env.JOBS_PER_SEARCH) || 25));
+export const PER_IMPORT = Math.min(25, Math.max(1, Math.floor(+process.env.JOBS_PER_SEARCH) || (process.env.VERCEL ? 3 : 25)));
 let send = (...a) => fetch(...a), state = { at: 0 };
 export function setFetch(f) { send = f; state = { at: 0 }; } // for tests
 const key = () => process.env.THEIRSTACK_API_KEY?.trim();

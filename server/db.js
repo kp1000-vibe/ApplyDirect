@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const file = process.env.WARMPATH_DB || path.join(root, 'data', 'warmpath.db');
+const file = process.env.WARMPATH_DB || (process.env.VERCEL ? '/tmp/applydirect.db' : '') || path.join(root, 'data', 'warmpath.db');
 if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
 export const db = new DatabaseSync(file);
 db.exec(`
