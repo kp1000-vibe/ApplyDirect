@@ -76,6 +76,10 @@ Writes a 1 or 2 page resume from the uploaded one, in general or matched to a jo
 
 A title that names a level, such as "Head of Product", also finds the levels that fit the resume's years of work (`BY_YEARS` in `server/text.js`): 12 or more years adds Senior, Staff, Principal and Director. Years in the searched field are used when it is the person's own field, otherwise all their years. "Head of Engineering" also finds Staff and Principal engineers. Without a resume, only the named level is shown.
 
+## Free and Premium
+
+The free plan unlocks 3 new matching jobs a day (`DAILY` in `server/plan.js`), across all searches, best first. Unlocked jobs stay visible. The page only receives the number of hidden jobs, and requests about a hidden job are refused. The day changes at midnight New York time. There are no payments yet: set `PREMIUM=1` to open a whole copy, or `PREMIUM_EMAILS` for signed-in people.
+
 ## Locations
 
 Any US city or state can be typed, with or without the state, and up to 5 can be searched together (`MAX_PLACES`). City searches include jobs within 25 miles (`MILES` in `server/places.js`) when the job names its state. The list is `server/cities.json`, from the 2025 US Census Bureau Gazetteer and the 2024 Census city populations. Suggestions list the largest places first.
@@ -117,7 +121,7 @@ This copy is temporary. Vercel has no lasting disk, so the resume, saved jobs an
 - [ ] Add a privacy policy and a way for people to delete their account
 - [ ] Turn on email alerts: set `RESEND_API_KEY`, verify a domain at Resend and set `ALERT_FROM`, so alerts can reach other people
 - [ ] Send alerts at 8:00 in each person's own time zone
-- [ ] Add Free and Pro monthly limits, and payments, before charging. Suggested, not confirmed: Pro at $19 a month or $45 for 3 months, with 50 lookups, 50 emails and 200 new jobs; Free with 3 lookups and 3 emails
+- [ ] Add payments and a way to buy Premium, and replace "Premium is coming soon" (`premiumCard` in `public/app.js`). The free limit of 3 new jobs a day is built. Suggested, not confirmed: Pro at $19 a month or $45 for 3 months, with 50 lookups, 50 emails and 200 new jobs; Free with 3 lookups and 3 emails
 - [ ] Check that TheirStack's terms allow showing its job data to paying customers
 - [ ] Test the price with the first 10 to 20 users
 - [ ] Review the daily limits (`LIMITS` in `server/auth.js`)

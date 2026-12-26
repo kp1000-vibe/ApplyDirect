@@ -1,3 +1,4 @@
+process.env.PREMIUM = '1'; // these tests expect every job
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const { placeNote, placesNote, placeTest, resolve, splitPlaces, suggest } = await import('../server/places.js');

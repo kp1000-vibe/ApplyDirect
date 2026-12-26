@@ -26,7 +26,7 @@ const busy = m => h`<p class="busy" role="status">${m}</p>`;
 const day = d => { if (!d) return 'date not stated'; const n = Math.floor((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'posted today' : n === 1 ? 'posted yesterday' : `posted ${n} days ago`; };
 const pay = c => { if (!c) return null; const f = n => new Intl.NumberFormat('en-US', { style: 'currency', currency: c.currency || 'USD', maximumFractionDigits: 0 }).format(n); return c.min === c.max ? f(c.min) : `${f(c.min)} to ${f(c.max)}`; };
 const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
-const canBuy = () => S.theirstack.ok && S.theirstack.credits > 0;
+const canBuy = () => S.theirstack.ok && S.theirstack.credits > 0 && S.plan.left !== 0;
 const cost = () => Math.min(S.theirstack.perSearch, S.theirstack.credits);
 
 // Sign-in. Shown only when a service is set up on the server.
@@ -64,7 +64,7 @@ function drawForm() {
 function drawTop() {
   $('#account').innerHTML = me ? put(h`<span title="${me.email ?? ''}">${me.name}</span><button class="plain" data-act="signout">Sign out</button>`) : '';
   $('#resume').innerHTML = put(S.resumeName ? h`<span title="${S.resumeName}">${S.resumeName}</span><button class="plain" data-act="cv">Build ATS resume</button><button class="plain" data-act="resume">Replace</button><button class="plain" data-act="forget">Remove</button>` : h`<button class="add" data-act="resume">Add your resume</button>`);
-  $('#hint').textContent = (S.hosted ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies or VC-funded startups are already saved.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
+  $('#hint').textContent = (S.hosted ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies or VC-funded startups are already saved.` : S.plan.left === 0 ? `You have today's ${S.plan.daily} new jobs. More unlock tomorrow.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
 }
 const refresh = async () => { S = await api('GET', 'state'); drawTop(); };
 
@@ -128,15 +128,21 @@ function alertBox() {
   return h`<div class="row"><b id="al">Job alerts</b><div class="seg" role="group" aria-labelledby="al">${['off', 'daily', 'weekly'].map(x => h`<button data-act="alert" data-every="${x}" aria-pressed="${x === on}">${x[0].toUpperCase() + x.slice(1)}</button>`)}</div>${n && !mine() ? h`<button data-act="shownew">Show ${plural(n, 'new job')}</button>` : ''}</div><p class="mute small">${text}</p>${a.error && mine() ? h`<p class="bad small">The last email was not sent. ${a.error}</p>` : ''}`;
 }
 const groups = list => [['Public companies and VC-funded startups', j => j.listed && !j.who.contract], ['Other companies', j => !j.listed && !j.who.contract], ['Contract jobs', j => j.who.contract]].map(([name, test]) => { const l = list.filter(test); return l.length ? h`<h3 class="group">${name}</h3>${l.map(row)}` : ''; });
+/** What the free plan leaves out. Only numbers reach the page, never the hidden jobs. */
+function premiumCard() {
+  const { count, strong, good } = found.locked, left = S.plan.left ?? 0, best = [strong && `${strong} graded A`, good && `${good} graded B`].filter(Boolean).join(' and ');
+  return h`<section class="premium"><h3>${plural(count, 'more matching job')} with Premium</h3>${best ? h`<p>That includes ${best}.</p>` : ''}<p class="small">The free plan unlocks ${S.plan.daily} new jobs a day, and they stay unlocked. ${left ? `You have ${left} left today.` : `You have today's ${S.plan.daily}. More unlock tomorrow.`}</p><p class="small"><b>Premium is coming soon.</b></p></section>`;
+}
 function draw(note = '') {
   document.body.classList.add('found');
-  const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready);
+  const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready), free = !!found.locked, showRest = restOpen || free;
   main.innerHTML = put(h`<div class="head"><h2>${top.length ? `${plural(top.length, 'recent job')} with a hiring manager to contact` : 'No recent jobs with a hiring manager to contact yet'}</h2>
     <p class="mute small">Posted in the last 30 days, with the likely hiring manager's LinkedIn profile.${S.profile ? '' : ' Add your resume to grade jobs A to F.'}</p>
     ${found.also ? h`<p class="small">${found.also}</p>` : ''}${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}${S.hosted ? '' : h`<div id="alerts">${alertBox()}</div>`}<div id="managers">${managersBar()}</div></div>
     ${groups(top)}
-    <section class="rest">${rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : h`<p class="mute">${top.length ? 'That is everything found so far.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
-    ${restOpen ? groups(rest) : ''}
+    <section class="rest">${free ? rest.length ? h`<h3>More matched jobs</h3><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.</p>` : top.length ? '' : h`<p class="mute">${found.locked.count ? 'No jobs are unlocked for this search yet.' : 'Nothing matched. Try another role or a wider location.'}</p>` : rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : h`<p class="mute">${top.length ? 'That is everything found so far.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
+    ${showRest ? groups(rest) : ''}
+    ${found.locked?.count ? premiumCard() : ''}
     ${canBuy() ? h`<div class="more"><button data-act="more">Get new jobs</button><p class="mute small">Uses up to ${cost()} TheirStack credits.</p></div>` : ''}`);
 }
 /** mode: 'local' never spends credits, 'auto' spends them only when few jobs are known, 'more' always does. */
@@ -145,15 +151,15 @@ async function search(mode) {
   document.body.classList.add('found'); main.innerHTML = put(busy('Searching open jobs'));
   let note = '';
   try {
-    let r = await api('POST', 'search', q);
-    const fresh = r.results.filter(j => j.recent && !j.who.contract && (j.who.manager || j.who.poster)), have = fresh.filter(j => j.listed).length;
+    const buy = canBuy() && mode !== 'local';
+    let r = await api('POST', 'search', { ...q, ...(buy && { hold: mode === 'more' ? 1e9 : enough() }) });
     if (v !== turn) return;
-    if (canBuy() && (mode === 'more' || mode === 'auto' && have < enough())) {
+    if (buy && (mode === 'more' || r.known.first < enough())) {
       main.innerHTML = put(busy('Finding jobs that name who posted them'));
-      try { r = await api('POST', 'theirstack', { ...q, listedOnly: mode === 'auto' && fresh.length >= enough() }); const i = r.imported; note = i.returned ? `Added ${plural(i.shown, 'job')} and used ${plural(i.returned, 'credit')}.${i.problem ? ` The search stopped early: ${i.problem}` : ''}` : 'TheirStack had no new jobs for this search.'; }
-      catch (e) { note = `No new jobs were added. ${e.message}`; }
-      await refresh();
+      try { r = await api('POST', 'theirstack', { ...q, listedOnly: mode === 'auto' && r.known.named >= enough() }); const i = r.imported; note = i.returned ? `Added ${plural(i.shown, 'job')} and used ${plural(i.returned, 'credit')}.${i.problem ? ` The search stopped early: ${i.problem}` : ''}` : 'TheirStack had no new jobs for this search.'; }
+      catch (e) { note = `No new jobs were added. ${e.message}`; if (r.locked) r = await api('POST', 'search', q); }
     }
+    await refresh();
     if (v !== turn) return;
     found = r; draw(note);
   } catch (e) { if (v === turn) main.innerHTML = put(h`<div class="empty"><h2>The search did not finish</h2><p class="bad">${e.message}</p><button data-act="again">Try again</button></div>`); }

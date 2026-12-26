@@ -14,6 +14,7 @@ import * as auth from './auth.js';
 import * as alerts from './alerts.js';
 import * as CV from './cv.js';
 import { hosted } from './hosted.js';
+import * as plan from './plan.js';
 import { MAX_PLACES, placesNote, splitPlaces, suggest } from './places.js';
 import { emptyPrefs, readResume, ruleProfile } from './profile.js';
 import { achievementsFor, category, DEFAULT_WEIGHTS, FACTOR_LABEL, grade, score, total } from './score.js';
@@ -110,7 +111,11 @@ const brief = (j, p, saved) => {
   const target = (p?.prefs?.companies ?? []).some(c => norm(j.company) === norm(c));
   return { ...rest, listed: (isListed(j.company) || isFunded(j.company)) && !isAgency(j), startup: isFunded(j.company), target, saved: saved.get(j.id)?.stage ?? null, contacts: get('SELECT count(*) n FROM people WHERE job_id=?', j.id).n, contact: contactFor(j), who: whoFor(j, description), fit: f && { score: f.score, category: f.category, by: f.by, grade: grade(f.score), good: f.good.slice(0, 4), gap: f.gaps[0] ?? null } };
 };
-const must = id => J.job(String(id ?? '')) ?? (() => { throw bad('That job is no longer in the list.', 404); })();
+const must = id => {
+  const j = J.job(String(id ?? '')); if (!j) throw bad('That job is no longer in the list.', 404);
+  if (!plan.canSee(j.id)) throw bad('This job is part of Premium.', 402);
+  return j;
+};
 const arr = (x, n = 30) => (Array.isArray(x) ? x : []).map(v => String(v).trim().slice(0, 600)).filter(Boolean).slice(0, n);
 const str = (x, n = 300) => String(x ?? '').trim().slice(0, n);
 const httpUrl = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
@@ -169,7 +174,17 @@ async function search(b) {
   const place = r => r.who.contract ? 2 : r.listed ? 0 : 1;
   results.sort((a, b) => place(a) - place(b));
   if (b.everything) results = results.map(r => ({ ...r, ready: !r.who.contract && recent(r) && !!r.who.manager?.linkedinUrl, recent: recent(r) }));
-  return { count, place: placesNote(q.places), also: levelNote(q), ...split(results, b.everything) };
+  const named = results.filter(j => recent(j) && !j.who.contract && (j.who.manager || j.who.poster)), known = { named: named.length, first: named.filter(j => j.listed).length };
+  let locked = null;
+  if (!plan.premium()) {
+    // Jobs with a hiring manager to contact are unlocked first, then ones that name who posted them. "hold" waits while new jobs are about to be fetched.
+    const rank = j => j.who.contract ? 3 : recent(j) && j.who.manager?.linkedinUrl ? 0 : recent(j) && j.who.poster ? 1 : 2;
+    const order = results.map((j, i) => ({ j, i, r: rank(j) })).sort((x, y) => x.r - y.r || x.i - y.i).map(x => x.j);
+    const seen = new Set(plan.open(order, b.hold > 0 && known.first < b.hold).map(j => j.id)), hidden = results.filter(j => !seen.has(j.id));
+    results = results.filter(j => seen.has(j.id));
+    locked = { count: Math.max(0, count - results.length), strong: hidden.filter(j => j.fit?.grade === 'A').length, good: hidden.filter(j => j.fit?.grade === 'B').length };
+  }
+  return { count, known, locked, place: placesNote(q.places), also: levelNote(q), ...split(results, b.everything) };
 }
 /** Applies the named-only rule. "pending" are the best hidden jobs that have not been researched. */
 function split(all, everything = false) {
@@ -195,8 +210,9 @@ export const forAlerts = {
   match: q => J.find(asked(q)).filter(j => recent(j) && !J.isContract(j)),
   async describe(rows, n) {
     const p = profile(), rank = j => (isListed(j.company) || isFunded(j.company) ? 10 : 0) + (p ? J_rank(p, j) : j.fit * 6), out = [];
-    await J.pool(rows.map((j, i) => ({ j, i })).sort((a, b) => rank(b.j) - rank(a.j) || a.i - b.i).slice(0, n), 5, async ({ j }) => { const d = { ...await J.withDetail(J.job(j.id)), also: j.also }, f = p && fitFor(p, d); out.push({ title: d.title, company: d.company, location: d.location, url: httpUrl(d.url) ?? auth.appUrl().origin, grade: f ? grade(f.score) : null, manager: whoFor(d, d.description).manager?.name ?? null, score: f?.score ?? 0 }); });
-    return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.url.localeCompare(b.url));
+    await J.pool(rows.map((j, i) => ({ j, i })).sort((a, b) => rank(b.j) - rank(a.j) || a.i - b.i).slice(0, n), 5, async ({ j }) => { const d = { ...await J.withDetail(J.job(j.id)), also: j.also }, f = p && fitFor(p, d); out.push({ id: d.id, also: d.also, title: d.title, company: d.company, location: d.location, url: httpUrl(d.url) ?? auth.appUrl().origin, grade: f ? grade(f.score) : null, manager: whoFor(d, d.description).manager?.name ?? null, score: f?.score ?? 0 }); });
+    const best = out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.url.localeCompare(b.url));
+    return plan.open(best);
   },
 };
 const routes = {
@@ -207,7 +223,7 @@ const routes = {
     alerts.save({ every: b.every, role, place }, forAlerts.match); return { alert: alerts.current() };
   },
   'GET /api/state': async () => ({
-    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), hosted: hosted(), alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
+    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), hosted: hosted(), plan: plan.premium() ? { premium: true } : { premium: false, daily: plan.DAILY, left: plan.left() }, alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
     boards: all('SELECT id,source,company,fetched_at,error,jobs,custom FROM boards ORDER BY company'), levels: LEVELS, families: FAMILY_NAMES, locations: LOCATIONS, factorLabels: FACTOR_LABEL, defaults: DEFAULT_WEIGHTS,
     counts: { jobs: get("SELECT count(*) n FROM jobs WHERE status!='closed' AND (posted_at IS NULL OR posted_at>=?)", J.oldest()).n, saved: get('SELECT count(*) n FROM saved WHERE user_id=?', uid()).n, people: get('SELECT count(*) n FROM people').n },
   }),
@@ -231,6 +247,7 @@ const routes = {
   'POST /api/search': async b => listing(await search(b)),
   // Runs only when the user asks, because each job returned costs a TheirStack credit.
   'POST /api/theirstack': async b => {
+    if (!plan.left()) throw bad(`You have today's ${plan.DAILY} new jobs. More unlock tomorrow.`, 402);
     auth.spend('jobs', TS.PER_IMPORT); let got = null;
     try { got = await TS.importJobs({ ...asked(b), listedOnly: !!b.listedOnly, ...(b.recentOnly && { days: RECENT }) }); } finally { auth.spend('jobs', (got?.returned ?? 0) - TS.PER_IMPORT); }
     const r = await search(b), here = new Set(r.results.flatMap(j => [j.id, ...j.also.map(x => x.id)]));
@@ -258,7 +275,7 @@ const routes = {
   'POST /api/people/bulk': async b => {
     if (!(await ai.aiStatus()).ok) throw bad('Connect the Claude API to use this. See Settings.', 409);
     if (bulkOf().running) throw bad('Research is already running.', 409);
-    const ids = arr(b.ids, 20).filter(id => J.job(id) && !get('SELECT 1 x FROM research WHERE job_id=?', id));
+    const ids = arr(b.ids, 20).filter(id => J.job(id) && plan.canSee(id) && !get('SELECT 1 x FROM research WHERE job_id=?', id));
     if (ids.length) auth.spend('managers', ids.length);
     if (ids.length) runBulk(ids, !!b.quick).catch(console.error);
     return { started: ids.length };
@@ -361,7 +378,7 @@ const routes = {
   },
 };
 
-// With sign-in on, only what the page uses is open. The other routes change data that everyone shares.
+// With sign-in on, or online, only what the page uses is open. The other routes change data that everyone shares.
 const SIGNED_IN = new Set(['GET /api/state', 'POST /api/resume', 'DELETE /api/profile', 'POST /api/search', 'POST /api/theirstack', 'GET /api/job', 'POST /api/people/bulk', 'POST /api/outreach', 'PUT /api/outreach', 'PUT /api/alert', 'GET /api/places', 'GET /api/cv', 'POST /api/cv', 'GET /api/cv/file']);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const port = +process.env.PORT || 4173;
@@ -384,7 +401,7 @@ export const handle = async (req, res) => {
       // Works from an email without signing in. The token is random and only turns that alert off.
       if (route === 'POST /api/alert/off') return alerts.stop(url.searchParams.get('token')) ? send(200, {}) : send(404, { error: 'This alert is already off.' });
       if (!user) return send(401, { error: 'Sign in to continue.', signIn: true });
-      const fn = !auth.on() || SIGNED_IN.has(route) ? routes[route] : null; if (!fn) return send(404, { error: 'Not found' });
+      const fn = !auth.on() && !hosted() || SIGNED_IN.has(route) ? routes[route] : null; if (!fn) return send(404, { error: 'Not found' });
       const chunks = []; let size = 0;
       for await (const c of req) { if ((size += c.length) > 10e6) throw bad('Files can be up to 10 MB.', 413); chunks.push(c); }
       const raw = Buffer.concat(chunks); let body = {};

@@ -1,4 +1,4 @@
-process.env.WARMPATH_DB = ':memory:';
+process.env.WARMPATH_DB = ':memory:'; process.env.PREMIUM = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const { run, now } = await import('../server/db.js'), A = await import('../server/ai.js'), { server } = await import('../server/index.js');

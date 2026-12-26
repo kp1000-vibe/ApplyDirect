@@ -1,4 +1,4 @@
-process.env.WARMPATH_DB = ':memory:'; process.env.PORT = '4997';
+process.env.WARMPATH_DB = ':memory:'; process.env.PREMIUM = '1'; process.env.PORT = '4997';
 for (const k of ['GOOGLE_CLIENT_ID', 'LINKEDIN_CLIENT_ID', 'ANTHROPIC_API_KEY', 'THEIRSTACK_API_KEY', 'SERPER_API_KEY', 'RESEND_API_KEY', 'APP_URL']) process.env[k] = '';
 import test from 'node:test';
 import assert from 'node:assert/strict';

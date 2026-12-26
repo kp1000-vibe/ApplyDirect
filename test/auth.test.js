@@ -1,4 +1,4 @@
-process.env.WARMPATH_DB = ':memory:'; process.env.PORT = '4999';
+process.env.WARMPATH_DB = ':memory:'; process.env.PREMIUM = '1'; process.env.PORT = '4999';
 Object.assign(process.env, { GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', LINKEDIN_CLIENT_ID: 'lid', LINKEDIN_CLIENT_SECRET: 'lsecret', OWNER_EMAIL: 'Owner@Example.com', APP_URL: '', ANTHROPIC_API_KEY: '', THEIRSTACK_API_KEY: '', SERPER_API_KEY: '' });
 import test from 'node:test';
 import assert from 'node:assert/strict';

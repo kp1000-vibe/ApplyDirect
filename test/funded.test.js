@@ -1,4 +1,4 @@
-process.env.WARMPATH_DB = ':memory:';
+process.env.WARMPATH_DB = ':memory:'; process.env.PREMIUM = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const { isFunded, isStage, learn } = await import('../server/funded.js'), { isListed } = await import('../server/listed.js');

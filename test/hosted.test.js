@@ -1,4 +1,4 @@
-process.env.WARMPATH_DB = ':memory:'; process.env.VERCEL = '1'; delete process.env.APP_PASSWORD;
+process.env.WARMPATH_DB = ':memory:'; process.env.PREMIUM = '1'; process.env.VERCEL = '1'; delete process.env.APP_PASSWORD;
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

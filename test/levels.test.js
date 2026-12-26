@@ -1,4 +1,4 @@
-process.env.WARMPATH_DB = ':memory:';
+process.env.WARMPATH_DB = ':memory:'; process.env.PREMIUM = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const { levelsFor, titlesFor, family, level } = await import('../server/text.js'), { run, now } = await import('../server/db.js'), J = await import('../server/jobs.js');

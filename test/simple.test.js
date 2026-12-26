@@ -1,3 +1,4 @@
+process.env.PREMIUM = '1'; // these tests expect every job
 process.env.WARMPATH_DB = ':memory:';
 import test from 'node:test';
 import assert from 'node:assert/strict';
