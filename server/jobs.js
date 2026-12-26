@@ -1,7 +1,7 @@
 // Job discovery: employers' own public job feeds (Greenhouse, Lever, Ashby) plus Remotive.
 import { all, get, kv, now, run, setKv, tx } from './db.js';
 import { placeTest } from './places.js';
-import { family, htmlToText, level, norm, payIn, unescapeHtml } from './text.js';
+import { family, htmlToText, level, norm, payIn, unescapeHtml, levelsFor, seniorPeer } from './text.js';
 
 const NAMES = { gitlab: 'GitLab', mongodb: 'MongoDB', scaleai: 'Scale AI', sofi: 'SoFi', openai: 'OpenAI', newrelic: 'New Relic', pagerduty: 'PagerDuty', sumologic: 'Sumo Logic', elevenlabs: 'ElevenLabs', langchain: 'LangChain', includedhealth: 'Included Health' };
 const list = (source, slugs) => slugs.split(' ').map(slug => ({ source, slug, company: NAMES[slug] ?? slug[0].toUpperCase() + slug.slice(1) }));
@@ -150,14 +150,14 @@ export function dedupe(jobs) {
 }
 
 const STOP = new Set(['of', 'the', 'and', 'a', 'in', 'for', 'at']);
-export function titleFit(title, fam, lvl, query, anyLevel = false) {
+export function titleFit(title, fam, lvl, query, anyLevel = false, also = []) {
   const q = query.replace(/\bPM\b/gi, 'Product Manager'), qf = family(q);
   if (qf) {
-    if (fam !== qf) return 0;
+    if (fam !== qf) return also.includes(lvl) && seniorPeer(q, fam, lvl) ? 1 : 0;
     const asked = level(q), named = asked !== 'Mid';
     const extra = norm(q).split(' ').filter(w => !STOP.has(w) && !/^(senior|staff|principal|director|vp|vice|president|head|lead|group|manager|management|product|engineer|engineering|software|data|scientist|science|program|technical|designer|design|machine|learning|developer|manage)$/.test(w));
     const hits = extra.filter(w => norm(title).split(' ').includes(w)).length;
-    return named && lvl !== asked ? anyLevel ? 1 + hits : 0 : 2 + hits;
+    return named && lvl !== asked ? anyLevel || also.includes(lvl) ? 1 + hits : 0 : 2 + hits;
   }
   const words = norm(q).split(' ').filter(w => w && !STOP.has(w)), t = norm(title).split(' ');
   return words.length && words.every(w => t.includes(w)) ? 3 : 0;
@@ -166,13 +166,13 @@ export function titleFit(title, fam, lvl, query, anyLevel = false) {
 /** Postings older than this are never listed. Postings without a date are kept and shown as undated. */
 export const MAX_AGE = 180;
 export const oldest = () => new Date(Date.now() - MAX_AGE * 864e5).toISOString();
-export function find({ titles = [], levels = [], places = [], company = '', employment = '', workplace = '', days = 0 }) {
+export function find({ titles = [], levels = [], places = [], company = '', employment = '', workplace = '', days = 0, who = null }) {
   const limit = oldest(), cutoff = days ? new Date(Date.now() - days * 864e5).toISOString() : null;
-  const co = norm(company), there = places.map(placeTest);
+  const co = norm(company), there = places.map(placeTest), wide = titles.map(t => levelsFor(t, who));
   // An explicit seniority choice wins over the level named in the title.
   const out = [];
   for (const r of all("SELECT id,board,source,company,slug,title,family,level,location,workplace,employment,comp,posted_at,url,status,verified_at,description IS NOT NULL AS has_text FROM jobs WHERE status!='closed'")) {
-    const fit = titles.length ? Math.max(...titles.map(t => titleFit(r.title, r.family, r.level, t, levels.length > 0))) : 1;
+    const fit = titles.length ? Math.max(...titles.map((t, i) => titleFit(r.title, r.family, r.level, t, levels.length > 0, wide[i]))) : 1;
     if (!fit) continue;
     if (levels.length && !levels.includes(r.level)) continue;
     if (places.length && !there.some(t => t(r))) continue;

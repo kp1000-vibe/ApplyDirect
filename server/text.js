@@ -48,6 +48,26 @@ export function level(title = '') {
   return 'Mid';
 }
 
+// Years of experience to the levels that usually fit. Titles differ by company, so each step covers several.
+const BY_YEARS = [[12, ['Senior', 'Staff', 'Principal', 'Director']], [8, ['Senior', 'Staff', 'Principal']], [5, ['Senior', 'Staff']], [2, ['Mid', 'Senior']], [0, ['Entry', 'Mid']]];
+/** Years in the searched field when it is the person's own, otherwise all their years of work. */
+export const yearsFor = (query, who) => family(query.replace(/\bPM\b/gi, 'Product Manager')) === who?.family ? who?.years : who?.total ?? who?.years;
+/** Someone searching for "Head of Engineering" may also want the most senior engineer roles, which are a separate field here. */
+export const seniorPeer = (query, fam, lvl) => family(query) === 'Engineering Management' && /^(Director|VP)$/.test(level(query)) && fam === 'Software Engineering' && /^(Staff|Principal)$/.test(lvl);
+/** Levels to include beside the one named in the search, such as Staff and Principal for "Head of Product". */
+export function levelsFor(query, who) {
+  const q = query.replace(/\bPM\b/gi, 'Product Manager'), years = yearsFor(q, who);
+  if (!(years > 0) || !family(q) || level(q) === 'Mid') return [];
+  return BY_YEARS.find(([n]) => years >= n)[1].filter(l => l !== level(q));
+}
+const NOUN = { 'Product Management': 'Product Manager', 'Technical Program Management': 'Technical Program Manager', 'Product Design': 'Product Designer', 'Data Science': 'Data Scientist', 'Data Engineering': 'Data Engineer', 'Software Engineering': 'Software Engineer', 'Engineering Management': 'Engineering Manager', 'Machine Learning': 'Machine Learning Engineer', 'Data Analytics': 'Data Analyst', 'Solutions': 'Solutions Architect', 'Product Marketing': 'Product Marketing Manager' };
+const LEAD = { 'Software Engineering': 'Engineering', 'Engineering Management': 'Engineering' };
+/** The same levels as job titles, for searches that match on wording. */
+export function titlesFor(query, who) {
+  const f = family(query.replace(/\bPM\b/gi, 'Product Manager')); if (!NOUN[f]) return [];
+  return levelsFor(query, who).filter(l => /^(Senior|Staff|Principal|Director)$/.test(l)).map(l => l === 'Director' ? `Director of ${LEAD[f] ?? f}` : `${l} ${seniorPeer(query, 'Software Engineering', l) ? NOUN['Software Engineering'] : NOUN[f]}`);
+}
+
 // [label, pattern]. Patterns are deliberately strict: a false skill is worse than a missed one.
 const SKILLS = [
   ['Python', /\bpython\b/i], ['SQL', /\bsql\b/i], ['Java', /\bjava\b/i], ['JavaScript', /\bjavascript\b/i], ['TypeScript', /\btypescript\b/i],

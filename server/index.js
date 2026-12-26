@@ -17,7 +17,7 @@ import { MAX_PLACES, placesNote, splitPlaces, suggest } from './places.js';
 import { emptyPrefs, readResume, ruleProfile } from './profile.js';
 import { achievementsFor, category, DEFAULT_WEIGHTS, FACTOR_LABEL, grade, score, total } from './score.js';
 import { emailBasics, managerSearch, searchLinks, templateOutreach } from './contacts.js';
-import { domainsIn, FAMILY_NAMES, level, family, LEVELS, LOCATIONS, norm, qualifications, reportingLine, skillsIn } from './text.js';
+import { domainsIn, FAMILY_NAMES, level, family, LEVELS, LOCATIONS, norm, qualifications, reportingLine, skillsIn, levelsFor, yearsFor } from './text.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const bad = (m, status = 400) => Object.assign(new Error(m), { status });
@@ -124,7 +124,15 @@ function cleanProfile(b) {
   };
 }
 
-const asked = b => ({ titles: arr(b.titles, 8), levels: arr(b.levels), places: arr(b.places, MAX_PLACES), company: str(b.company), employment: str(b.employment, 40), workplace: str(b.workplace, 20), days: +b.days || 0 });
+const asked = b => ({ titles: arr(b.titles, 8), levels: arr(b.levels), places: arr(b.places, MAX_PLACES), company: str(b.company), employment: str(b.employment, 40), workplace: str(b.workplace, 20), days: +b.days || 0, who: whoAmI() });
+/** The field and years used to widen a search to other levels. */
+const whoAmI = () => { const p = profile(); return p && { family: p.family, years: p.relevantYears ?? p.years ?? 0, total: p.years ?? 0 }; };
+/** Says which other levels a search covers, and why. */
+function levelNote(q) {
+  if (q.levels.length) return null;
+  const also = LEVELS.filter(l => q.titles.some(t => levelsFor(t, q.who).includes(l))); if (!also.length) return null;
+  const n = Math.floor(yearsFor(q.titles.find(t => levelsFor(t, q.who).length), q.who)); return `Also showing ${also.length > 1 ? `${also.slice(0, -1).join(', ')} and ${also.at(-1)}` : also[0]} level roles, based on your ${n < 1 ? 'experience' : `${n} ${n === 1 ? 'year' : 'years'} of experience`}.`;
+}
 const SHOW = 60;
 /** Posted within the last 30 days. Undated postings do not count as recent. */
 const RECENT = 30, recent = j => !!j.posted_at && Math.floor((Date.now() - Date.parse(j.posted_at)) / 864e5) <= RECENT;
@@ -159,7 +167,7 @@ async function search(b) {
   const place = r => r.who.contract ? 2 : r.listed ? 0 : 1;
   results.sort((a, b) => place(a) - place(b));
   if (b.everything) results = results.map(r => ({ ...r, ready: !r.who.contract && recent(r) && !!r.who.manager?.linkedinUrl, recent: recent(r) }));
-  return { count, place: placesNote(q.places), ...split(results, b.everything) };
+  return { count, place: placesNote(q.places), also: levelNote(q), ...split(results, b.everything) };
 }
 /** Applies the named-only rule. "pending" are the best hidden jobs that have not been researched. */
 function split(all, everything = false) {

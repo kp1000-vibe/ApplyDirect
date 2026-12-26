@@ -3,7 +3,7 @@ import { all, get, kv, now, run, setKv, tx } from './db.js';
 import { MAX_AGE, oldest } from './jobs.js';
 import { LISTED_NAMES } from './listed.js';
 import { resolve, STATES } from './places.js';
-import { family, level, norm } from './text.js';
+import { family, level, norm, titlesFor } from './text.js';
 
 const API = 'https://api.theirstack.com';
 // New jobs requested per search. 25 is the free plan's limit per page; JOBS_PER_SEARCH in .env can lower it.
@@ -75,7 +75,7 @@ export const markdown = s => (s ?? '').split('\n').map(l => l.replace(/^\s*[*•
 export async function importJobs(q) {
   // A chosen seniority goes into the title search, so credits are not spent on levels that would be filtered out.
   const lvl = q.levels.length === 1 && /^(Senior|Staff|Principal)$/.test(q.levels[0]) ? q.levels[0] : null;
-  const patterns = q.titles.map(t => titlePattern(lvl && level(t) === 'Mid' ? `${lvl} ${t}` : t)).filter(Boolean);
+  const patterns = [...q.titles, ...(q.levels.length ? [] : q.titles.flatMap(t => titlesFor(t, q.who)))].map(t => titlePattern(lvl && level(t) === 'Mid' ? `${lvl} ${t}` : t)).filter(Boolean);
   if (!patterns.length) throw fail('Enter a role to search for.', 400);
   const seen = kv('tsSeen', []), groups = await requests(q);
   if (!groups.length) throw fail('A remote location and a hybrid or on-site arrangement cannot both apply. Change one of them.', 400);

@@ -72,6 +72,10 @@ Results list companies on Nasdaq, NYSE and NYSE American first, then other compa
 
 Writes a 1 or 2 page resume from the uploaded one, in general or matched to a job, as Word and PDF. `server/cv.js` removes anything the original does not support, then trims to length. It needs Claude, and each build is one request. The layout is one column with standard headings and no tables, which is what applicant tracking systems read best. The PDF fonts cover Western European letters only; the Word file covers all.
 
+## Roles
+
+A title that names a level, such as "Head of Product", also finds the levels that fit the resume's years of work (`BY_YEARS` in `server/text.js`): 12 or more years adds Senior, Staff, Principal and Director. Years in the searched field are used when it is the person's own field, otherwise all their years. "Head of Engineering" also finds Staff and Principal engineers. Without a resume, only the named level is shown.
+
 ## Locations
 
 Any US city or state can be typed, with or without the state, and up to 5 can be searched together (`MAX_PLACES`). City searches include jobs within 25 miles (`MILES` in `server/places.js`) when the job names its state. The list is `server/cities.json`, from the 2025 US Census Bureau Gazetteer and the 2024 Census city populations. Suggestions list the largest places first.

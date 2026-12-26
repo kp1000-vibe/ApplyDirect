@@ -133,7 +133,7 @@ function draw(note = '') {
   const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready);
   main.innerHTML = put(h`<div class="head"><h2>${top.length ? `${plural(top.length, 'recent job')} with a hiring manager to contact` : 'No recent jobs with a hiring manager to contact yet'}</h2>
     <p class="mute small">Posted in the last 30 days, with the likely hiring manager's LinkedIn profile.${S.profile ? '' : ' Add your resume to grade jobs A to F.'}</p>
-    ${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}${S.hosted ? '' : h`<div id="alerts">${alertBox()}</div>`}<div id="managers">${managersBar()}</div></div>
+    ${found.also ? h`<p class="small">${found.also}</p>` : ''}${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}${S.hosted ? '' : h`<div id="alerts">${alertBox()}</div>`}<div id="managers">${managersBar()}</div></div>
     ${groups(top)}
     <section class="rest">${rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : h`<p class="mute">${top.length ? 'That is everything found so far.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
     ${restOpen ? groups(rest) : ''}
