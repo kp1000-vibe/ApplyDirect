@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ApplyDirect: skip the line to the hiring manager</title>
+<meta name="description" content="AI-powered job matching, hiring manager discovery and personalized outreach.">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header id="top">
+  <div class="wrap">
+    <div class="bar"><a class="brand" href="/">ApplyDirect</a><div id="account"></div></div>
+    <h1><span>Skip the line.</span> <span>Go straight to the hiring manager.</span></h1>
+    <p id="tag"><span>AI-powered job matching.</span> <span>Hiring manager discovery.</span> <span>Personalized outreach.</span></p>
+    <div id="signin"></div>
+    <div id="resume"></div>
+    <form id="search"></form>
+    <p id="hint"></p>
+  </div>
+</header>
+<main id="main" class="wrap"></main>
+<input id="file" type="file" accept=".pdf,.docx" hidden>
+<dialog id="cv" aria-labelledby="cvt"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

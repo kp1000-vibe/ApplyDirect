@@ -1,0 +1,113 @@
+# ApplyDirect
+
+Finds open jobs that fit your background, explains the match, and helps you identify the right person to contact.
+
+## Run
+
+Needs Node.js 22.13 or later.
+
+    npm install
+    npm start
+
+Open http://localhost:4173. The first start downloads about 15,000 openings and takes about half a minute.
+
+## Use
+
+One page, three steps:
+
+1. Search for a role and location. Add a resume (PDF or DOCX) to grade results.
+2. Read the list, best match first. Grades: A is 80 or more out of 100, B 65, C 50, D 35, F below that. The A to F scale follows the idea used by career-ops; the scoring is this app's own (`server/score.js`).
+   Contract jobs are listed last. "Find hiring managers" looks up the next 5 recent jobs (under 1 cent each with Serper, about $0.05 to $0.20 without) and labels how strong the evidence is. Jobs without a match link to a LinkedIn people search instead.
+3. Use "Apply on company site", or "Draft email" for a note to the person named on the job.
+
+The earlier, larger interface is kept in `old-interface/`. Its server routes still exist but the page does not use them.
+
+## Connect Claude (optional)
+
+Without it, resumes are read by built-in rules and emails use a standard layout. With it, Claude reads the resume text and writes the emails.
+
+    ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+
+For a key, copy `.env.example` to `.env`, add it there, and restart. API use is billed to your Claude Console organization. The app uses `claude-haiku-5-5`, the lowest-cost model. To change it, edit `MODEL` in `server/ai.js`.
+
+## How it stays honest
+
+- "Verified open" means the employer's own feed (Greenhouse, Lever or Ashby) listed the role at the time shown. Remotive and web results are marked unconfirmed.
+- People, profile links and posts are kept only if the web search actually returned that link. "Confirmed hiring manager" needs a source that says so.
+- An email address pattern alone is never reported as an identity.
+- Fit analysis by Claude keeps only evidence that appears word for word in your resume.
+- Nothing is sent to anyone. Drafts are for you to edit and copy.
+
+## Layout
+
+| File | Role |
+|---|---|
+| `server/jobs.js` | Job sources, sync, dedupe, search |
+| `server/profile.js` | PDF and DOCX reading, rules-based profile |
+| `server/score.js` | Match factors, weights, reasons and gaps |
+| `server/ai.js` | Claude services with JSON schemas and link checks |
+| `server/contacts.js` | Search links, outreach templates, email basics |
+| `server/text.js` | Title, seniority, skill, location and pay parsing |
+| `server/index.js` | HTTP API |
+| `public/` | Interface |
+| `test/` | `npm test` |
+
+Your resume and results are stored in `data/warmpath.db` on this computer. The server accepts connections from this computer only and serves one person until sign-in is set up (see Sign-in).
+
+## What is listed
+
+The top list has jobs posted in the last 30 days (`RECENT` in `server/index.js`) that have a likely or confirmed hiring manager with a LinkedIn profile. "Find more matched jobs" opens everything else: no manager's profile yet, older than 30 days, undated, or contract work. Postings older than 180 days (`MAX_AGE` in `server/jobs.js`) are never listed.
+
+## TheirStack
+
+Set `THEIRSTACK_API_KEY` in `.env` to find jobs that name who posted them, at one credit per job. "Search jobs" requests up to 25 only when few recent matches at public companies with a named contact are already stored. "Get new jobs" always requests up to 25. Only postings from the last 30 days are requested. Reloading the page uses none. The person is often a recruiter rather than the hiring manager. Jobs that came only from TheirStack should be checked before applying.
+
+Each search fetches up to 25 new jobs. Set `JOBS_PER_SEARCH` in `.env` to a lower number, such as 3, while testing, then restart.
+
+## Public companies first
+
+Results list companies on Nasdaq, NYSE and NYSE American first, then other companies, then contract jobs, with the best match leading each group. Penny stocks (under $5 a share) and staffing firms are not in the first group. New searches ask TheirStack for these companies before others. The list is `server/listed.json`, built from https://github.com/rreichel3/US-Stock-Symbols. Prices change, so rebuild it now and then with `npm run update-companies` and restart. Brands with a different stock market name are in `server/listed.js`.
+
+## Resume builder
+
+Writes a 1 or 2 page resume from the uploaded one, in general or matched to a job, as Word and PDF. `server/cv.js` removes anything the original does not support, then trims to length. It needs Claude, and each build is one request. The layout is one column with standard headings and no tables, which is what applicant tracking systems read best. The PDF fonts cover Western European letters only; the Word file covers all.
+
+## Locations
+
+Any US city or state can be typed, with or without the state, and up to 5 can be searched together (`MAX_PLACES`). City searches include jobs within 25 miles (`MILES` in `server/places.js`) when the job names its state. The list is `server/cities.json`, from the 2025 US Census Bureau Gazetteer and the 2024 Census city populations. Suggestions list the largest places first.
+
+## Job alerts
+
+Each person can have one alert, for one search, checked daily at 8:00 or on Mondays at 8:00 on the server's clock. A new job is one that was not listed at the last check, was posted in the last 30 days and is not contract work. Checks read only the free company job boards, so they use no credits, and they miss jobs that only TheirStack has. The app must be running; a missed check runs after the next start. Set `RESEND_API_KEY` to send emails. Without a verified domain, Resend delivers only to the address of your own Resend account.
+
+## Sign-in
+
+Sign-in is off until a service is set up in `.env`. Then everyone must sign in, and each person has their own resume, grades and drafts. Jobs and hiring managers found are shared. The verified `OWNER_EMAIL` opens the data already stored here.
+
+| Service | Where to create it | Redirect address to register |
+|---|---|---|
+| Google | https://console.cloud.google.com/auth/clients (type: Web application) | `http://localhost:4173/auth/google/callback` |
+| LinkedIn | https://www.linkedin.com/developers/apps (add "Sign In with LinkedIn using OpenID Connect") | `http://localhost:4173/auth/linkedin/callback` |
+
+Put each client ID and secret in `.env` and restart. Online, set `APP_URL` to the https address and register the same paths there. Daily limits per person and in total are `LIMITS` in `server/auth.js`.
+
+## Serper
+
+Set `SERPER_API_KEY` in `.env` and restart to make "Find hiring managers" use Google results from [serper.dev](https://serper.dev) instead of Claude's web search. Each job uses 3 to 5 Serper searches. It sends the company, job title and function, never your resume.
+
+## Before shipping to real users
+
+- [ ] Remove the line under the search box: "A search uses up to N of your N TheirStack credits, and none if..." (`drawTop` in `public/app.js`)
+- [ ] Remove "TheirStack had no new jobs for this search." (`search` in `public/app.js`)
+- [ ] Decide on the other cost messages: "Uses up to N TheirStack credits", "Added N jobs and used N credits", and the price beside "Find hiring managers"
+- [ ] Raise the test limit `JOBS_PER_SEARCH=3` in `.env`
+- [x] Add sign-in and separate storage for each user
+- [ ] Create the Google and LinkedIn sign-in keys, and publish the Google app so anyone can use it
+- [ ] Put the app online at an https address and set `APP_URL`
+- [ ] Add a privacy policy and a way for people to delete their account
+- [ ] Turn on email alerts: set `RESEND_API_KEY`, verify a domain at Resend and set `ALERT_FROM`, so alerts can reach other people
+- [ ] Send alerts at 8:00 in each person's own time zone
+- [ ] Add Free and Pro monthly limits, and payments, before charging. Suggested, not confirmed: Pro at $19 a month or $45 for 3 months, with 50 lookups, 50 emails and 200 new jobs; Free with 3 lookups and 3 emails
+- [ ] Check that TheirStack's terms allow showing its job data to paying customers
+- [ ] Test the price with the first 10 to 20 users
+- [ ] Review the daily limits (`LIMITS` in `server/auth.js`)

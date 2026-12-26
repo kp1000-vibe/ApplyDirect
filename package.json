@@ -1,0 +1,22 @@
+{
+  "name": "applydirect",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "update-companies": "node server/update-listed.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
+    "pdf-lib": "^1.17.1",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  }
+}
