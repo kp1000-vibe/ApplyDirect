@@ -78,6 +78,8 @@ const short = t => { const s = t.split('|').map(x => x.trim()).filter(Boolean)[0
 const person = c => h`${c.linkedinUrl ? h`<a href="${c.linkedinUrl}" target="_blank" rel="noopener">${c.name}</a>` : h`<b>${c.name}</b>`}${c.title && c.title !== 'Title not listed' ? `, ${short(c.title)}` : ''}`;
 /** Who the email goes to: the likely manager, else whoever posted the job, else nobody by name. */
 const target = ({ who: w }) => w.manager && (w.manager.linkedinUrl || w.manager.confidence !== 'Low') ? w.manager : w.poster ?? w.manager;
+/** Everyone the email can go to, each once. */
+const recipients = ({ who: w }) => [['Hiring manager', w.manager], ['Recruiter', w.recruiter], ['Posted by', w.manager?.alsoPosted ? null : w.poster]].filter(([, c], i, l) => c && l.findIndex(x => x[1]?.id === c.id) === i);
 function people({ who: w, company }) {
   const m = w.manager, r = w.recruiter, label = m && (m.relationship === 'confirmed_hiring_manager' ? 'confirmed' : m.confidence === 'Low' ? 'possible, weak evidence' : m.alsoPosted ? 'likely, also posted this job' : 'likely, not confirmed');
   const look = t => h`<a href="${w.searchUrl}" target="_blank" rel="noopener">${t}</a>`;
@@ -171,10 +173,18 @@ const advice = c => !c ? 'Nobody is named on this job, so the email is addressed
 async function openMail(b) {
   const el = b.closest('.job'), open = $('.mail', el);
   if (open) { open.remove(); b.textContent = 'Draft email'; b.setAttribute('aria-expanded', false); return; }
-  const j = found.results.find(x => x.id === el.dataset.id), c = target(j), to = c?.name ?? 'the hiring team', box = document.createElement('section');
-  box.className = 'mail'; box.setAttribute('aria-label', `Email to ${to}`); el.append(box);
+  const j = found.results.find(x => x.id === el.dataset.id), c = target(j), who = recipients(j), box = document.createElement('section');
+  box.className = 'mail'; box.setAttribute('aria-label', 'Email draft'); el.append(box);
   b.textContent = 'Close email'; b.setAttribute('aria-expanded', true);
   if (!S.profile) { box.innerHTML = put(h`<p>The email uses real results from your resume, so add that first.</p><div><button class="pri" data-act="resume">Add your resume</button></div>${readBy()}`); return; }
+  box.innerHTML = put(h`${who.length > 1 ? h`<div class="row"><b id="to-${j.id}">Write to</b><div class="seg" role="group" aria-labelledby="to-${j.id}">${who.map(([role, p]) => h`<button data-act="to" data-to="${p.id}" aria-pressed="${p.id === c?.id}">${role}: ${p.name.split(' ')[0]}</button>`)}</div></div>` : ''}<div class="draft"></div>`);
+  await writeTo(j, c, box);
+}
+/** Shows the saved draft for one person, or writes it. Each person keeps their own draft. */
+async function writeTo(j, c, el) {
+  const to = c?.name ?? 'the hiring team', box = $('.draft', el), choices = [...el.querySelectorAll('[data-to]')];
+  // One draft is written at a time, so none is paid for twice.
+  for (const x of choices) { x.setAttribute('aria-pressed', x.dataset.to === String(c?.id)); x.setAttribute('aria-disabled', true); }
   box.innerHTML = put(busy(`Writing to ${to}`));
   try {
     let o = (await api('GET', `job?id=${encodeURIComponent(j.id)}`)).outreach.find(x => x.personId === (c?.id ?? null)), note = '';
@@ -188,6 +198,7 @@ async function openMail(b) {
       <label>Email to ${to}<textarea data-k="emailBody" data-draft="${o.id}">${o.emailBody}</textarea></label>
       <div class="row"><button class="pri" data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it. Email addresses are not listed or guessed.</span></div>`);
   } catch (e) { box.innerHTML = put(h`<p class="bad">${e.message}</p>`); }
+  for (const x of choices) x.removeAttribute('aria-disabled');
 }
 
 // The resume builder: general from the top of the page, or matched to one job from its row
@@ -245,6 +256,11 @@ const acts = {
   again: () => search('local'),
   async managers(b) { b.disabled = true; try { await api('POST', 'people/bulk', { ids: lacking().map(j => j.id), quick: true }); await refresh(); $('#managers').innerHTML = put(managersBar()); follow(); } catch (e) { b.disabled = false; throw e; } },
   mail: openMail,
+  to(b) {
+    if (b.getAttribute('aria-disabled') || b.getAttribute('aria-pressed') === 'true') return;
+    const j = found.results.find(x => x.id === b.closest('.job').dataset.id);
+    return writeTo(j, recipients(j).find(([, p]) => String(p.id) === b.dataset.to)[1], b.closest('.mail'));
+  },
   async copy(b) { const m = b.closest('.mail'); await navigator.clipboard.writeText(`Subject: ${$('[data-k=emailSubject]', m).value}\n\n${$('[data-k=emailBody]', m).value}`); toast('Email copied'); },
 };
 async function upload(file) {

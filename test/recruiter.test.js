@@ -49,3 +49,12 @@ test('an email to a company recruiter does not claim they handle this job', () =
   const t = templateOutreach({ name: 'Me', achievements: [], roles: [], skills: [] }, { title: 'Product Manager', company: 'Acme' }, { name: 'Rae', relationship: 'recruiter' });
   assert.match(t.emailBody, /you recruit at Acme/); assert.match(A.approach({ relationship: 'recruiter' }).opening, /Do not say they are recruiting for this role/);
 });
+test('the manager and the recruiter each keep their own draft', async () => {
+  const { setKv } = await import('../server/db.js'), { emptyPrefs } = await import('../server/profile.js');
+  setKv('profile', { name: 'Me', headline: 'PM', achievements: [], roles: [], skills: [], domains: [], prefs: emptyPrefs?.() ?? {} });
+  const w = (await who()).three, ids = [w.manager.id, w.recruiter.id];
+  for (const personId of ids) assert.equal((await call('POST', 'outreach', { jobId: 'three', personId, ai: false })).outreach.personId, personId);
+  const drafts = (await call('GET', 'job?id=three')).outreach;
+  assert.deepEqual(drafts.map(d => d.personId).sort(), [...ids].sort());
+  assert.match(drafts.find(d => d.personId === ids[0]).emailBody, /^Hi Mia,/); assert.match(drafts.find(d => d.personId === ids[1]).emailBody, /^Hi Rex,[^]*you recruit at Acme/);
+});
