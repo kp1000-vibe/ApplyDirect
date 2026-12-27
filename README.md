@@ -101,7 +101,7 @@ Put each client ID and secret in `.env` and restart. Online, set `APP_URL` to th
 
 ## Serper
 
-Set `SERPER_API_KEY` in `.env` and restart to make "Find hiring managers" use Google results from [serper.dev](https://serper.dev) instead of Claude's web search. Each job uses 3 to 5 Serper searches. It sends the company, job title and function, never your resume.
+Set `SERPER_API_KEY` in `.env` and restart to make "Find hiring managers" use Google results from [serper.dev](https://serper.dev) instead of Claude's web search. Each job uses 4 to 6 Serper searches. One of them looks for a recruiter whose public LinkedIn headline says they recruit at the company. They are shown next to the hiring manager and marked "may not handle this job", unless they posted it. It sends the company, job title and function, never your resume.
 
 ## Vercel
 

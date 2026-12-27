@@ -79,12 +79,13 @@ const person = c => h`${c.linkedinUrl ? h`<a href="${c.linkedinUrl}" target="_bl
 /** Who the email goes to: the likely manager, else whoever posted the job, else nobody by name. */
 const target = ({ who: w }) => w.manager && (w.manager.linkedinUrl || w.manager.confidence !== 'Low') ? w.manager : w.poster ?? w.manager;
 function people({ who: w, company }) {
-  const m = w.manager, label = m && (m.relationship === 'confirmed_hiring_manager' ? 'confirmed' : m.confidence === 'Low' ? 'possible, weak evidence' : m.alsoPosted ? 'likely, also posted this job' : 'likely, not confirmed');
+  const m = w.manager, r = w.recruiter, label = m && (m.relationship === 'confirmed_hiring_manager' ? 'confirmed' : m.confidence === 'Low' ? 'possible, weak evidence' : m.alsoPosted ? 'likely, also posted this job' : 'likely, not confirmed');
   const look = t => h`<a href="${w.searchUrl}" target="_blank" rel="noopener">${t}</a>`;
   return h`<p><b>Hiring manager:</b> ${m ? h`${person(m)} <span class="mute">(${label})</span>${m.linkedinUrl ? '' : h` <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${m.name} ${company}`)}" target="_blank" rel="noopener">Search LinkedIn</a>`}`
     : w.agency ? h`<span class="mute">not available, because a staffing firm posted this for another company</span>`
     : h`${w.reportsTo ? `the ${w.reportsTo}, name not found` : w.researched ? 'not found on public pages' : 'not looked up yet'}. ${look('Search LinkedIn')}`}</p>
-    ${w.poster && !m?.alsoPosted ? h`<p><b>Posted by:</b> ${person(w.poster)}</p>` : ''}`;
+    ${r ? h`<p><b>Recruiter:</b> ${person(r)} <span class="mute">(${r.relationship === 'job_poster' ? 'posted this job' : 'recruits there, may not handle this job'})</span></p>` : ''}
+    ${w.poster && w.poster.id !== r?.id && !m?.alsoPosted ? h`<p><b>Posted by:</b> ${person(w.poster)}</p>` : ''}`;
 }
 function row(j) {
   const f = j.fit, why = f?.good.filter(g => g.label !== 'Results to lead with').slice(0, 2) ?? [];
@@ -97,11 +98,11 @@ function row(j) {
     <div class="acts"><a class="btn pri" href="${j.url}" target="_blank" rel="noopener">${onBoard(j.url) ? 'Open job posting' : 'Apply on company site'}</a><button data-act="mail" aria-expanded="false">Draft email</button><button data-act="cv">Build resume</button></div>
   </article>`;
 }
-const lacking = () => found.results.filter(j => j.recent && !j.who.contract && !j.who.manager && !j.who.agency && !j.who.researched).slice(0, BATCH);
+const lacking = () => found.results.filter(j => j.recent && !j.who.contract && !j.who.agency && (!j.who.manager && !j.who.researched || j.who.askRecruiter)).sort((a, b) => !!a.who.manager - !!b.who.manager).slice(0, BATCH);
 function managersBar() {
   const b = S.bulk, n = found ? lacking().length : 0;
-  if (b.running) return busy(`Looking for hiring managers: ${b.done} of ${b.total} done`);
-  return h`${b.error ? h`<p class="bad small">The lookup stopped: ${b.error}</p>` : ''}${n && S.ai.ok ? h`<div class="row"><button data-act="managers">Find hiring managers</button><span class="mute small">Looks up the ${n === 1 ? 'next recent job' : `next ${n} recent jobs`} ${S.serper ? 'with Google results and Claude, usually under 1 cent' : 'with Claude, about $0.05 to $0.20'} each.</span></div>` : ''}`;
+  if (b.running) return busy(`Looking for hiring managers${S.serper ? ' and recruiters' : ''}: ${b.done} of ${b.total} done`);
+  return h`${b.error ? h`<p class="bad small">The lookup stopped: ${b.error}</p>` : ''}${n && S.ai.ok ? h`<div class="row"><button data-act="managers">Find hiring managers${S.serper ? ' and recruiters' : ''}</button><span class="mute small">Looks up the ${n === 1 ? 'next recent job' : `next ${n} recent jobs`} ${S.serper ? 'with Google results and Claude, usually under 1 cent' : 'with Claude, about $0.05 to $0.20'} each.</span></div>` : ''}`;
 }
 /** Follows a running lookup, then reloads the list from what is stored. */
 async function follow() {
@@ -111,7 +112,7 @@ async function follow() {
     if ($('#managers')) $('#managers').innerHTML = put(managersBar());
   }
   const b = S.bulk; if (last) await search('local');
-  if (!b.error) toast(`Hiring managers found for ${b.named} of ${b.total}`);
+  if (!b.error) toast(`Of ${plural(b.total, 'job')}: ${b.named} with a hiring manager${S.serper ? `, ${b.recruiters} with a recruiter` : ''}`);
 }
 const GRADES = [['A', '80 to 100', 'strong'], ['B', '65 to 79', 'good'], ['C', '50 to 64', 'a stretch'], ['D', '35 to 49', 'weak'], ['F', 'under 35', 'poor']];
 const legend = () => h`<div class="legend small"><b>Grades: how well your resume fits the job</b><ul>${GRADES.map(([g, range, means]) => h`<li><span class="grade ${g}" aria-hidden="true">${g}</span><span><span class="sr">${g}: </span>${means}<span class="mute"> (${range})</span></span></li>`)}</ul></div>`;

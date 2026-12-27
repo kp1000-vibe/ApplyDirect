@@ -4,7 +4,7 @@ import { achievementsFor } from './score.js';
 import { norm } from './text.js';
 
 const g = q => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-const FUNC = { 'Product Management': 'product', 'Engineering Management': 'engineering', 'Software Engineering': 'engineering', 'Product Design': 'design', 'Data Science': 'data science', 'Machine Learning': 'machine learning', 'Data Engineering': 'data engineering', 'Data Analytics': 'analytics', 'Technical Program Management': 'program management', 'Product Marketing': 'product marketing' };
+export const FUNC = { 'Product Management': 'product', 'Engineering Management': 'engineering', 'Software Engineering': 'engineering', 'Product Design': 'design', 'Data Science': 'data science', 'Machine Learning': 'machine learning', 'Data Engineering': 'data engineering', 'Data Analytics': 'analytics', 'Technical Program Management': 'program management', 'Product Marketing': 'product marketing' };
 /** Ready-made searches. These are places to look, not findings. */
 export function searchLinks(job) {
   const f = FUNC[job.family] ?? job.family?.toLowerCase() ?? '', c = job.company;
@@ -30,7 +30,7 @@ export function templateOutreach(p, job, person) {
   const [a, b] = achievementsFor(p, job, 2), hi = person ? `Hi ${first(person.name)},` : 'Hello,', me = p.name || '[Your name]';
   const role = p.headline || p.specialization || 'my background', confirmed = person?.relationship === 'confirmed_hiring_manager';
   const poster = ['job_poster', 'recruiter'].includes(person?.relationship);
-  const link = poster ? `${person.relationship === 'job_poster' ? 'I saw that you posted this role' : 'I understand you recruit for this team'}. If someone else is hiring for it, could you pass this on to them?` : confirmed ? 'I understand you are hiring for this role.' : person ? 'You may not be the right person for this role, but your work looks close to it.' : '';
+  const link = poster ? `${person.relationship === 'job_poster' ? 'I saw that you posted this role' : `I saw that you recruit at ${job.company}`}. If someone else is hiring for it, could you pass this on to them?` : confirmed ? 'I understand you are hiring for this role.' : person ? 'You may not be the right person for this role, but your work looks close to it.' : '';
   const post = person?.posts?.[0];
   const highlights = [a, b].filter(Boolean).map(x => `- ${x}`).join('\n') || '- [Add a result from your resume]\n- [Add a second result]';
   return {

@@ -20,7 +20,7 @@ import * as store from './store.js';
 import { MAX_PLACES, placesNote, splitPlaces, suggest } from './places.js';
 import { emptyPrefs, readResume, ruleProfile } from './profile.js';
 import { achievementsFor, category, DEFAULT_WEIGHTS, FACTOR_LABEL, grade, score, total } from './score.js';
-import { emailBasics, managerSearch, searchLinks, templateOutreach } from './contacts.js';
+import { FUNC, emailBasics, managerSearch, searchLinks, templateOutreach } from './contacts.js';
 import { domainsIn, FAMILY_NAMES, level, family, LEVELS, LOCATIONS, norm, qualifications, reportingLine, skillsIn, levelsFor, yearsFor } from './text.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -74,21 +74,40 @@ const researched = id => !!get('SELECT 1 x FROM research WHERE job_id=?', id);
 const going = new Map();
 const researchPeople = (id, quick) => going.get(id) ?? going.set(id, lookUp(id, quick).finally(() => going.delete(id))).get(id);
 async function lookUp(id, quick = false) {
-  const j = await J.withDetail(must(id)), r = quick ? await ai.findManager(j, reportingLine(j.description ?? '')?.title) : await ai.findPeople(j);
+  const j = await J.withDetail(must(id));
+  const recruiter = serper.connected() ? findRecruiter(j) : null;
+  // A job looked up before recruiters were included only needs the recruiter.
+  if (quick && researched(id)) { await recruiter; return peopleOf(id); }
+  // Both finish before an error is passed on.
+  const [manager] = await Promise.allSettled([findManagers(j, quick), recruiter]);
+  if (manager.status === 'rejected') throw manager.reason;
+  return peopleOf(id);
+}
+const triedRecruiter = id => kv('recruiter:' + id, false);
+/** Looks once for a recruiter at the company, unless one is already known for the job. */
+async function findRecruiter(j) {
+  if (triedRecruiter(j.id)) return;
+  const x = peopleOf(j.id).some(isRecruiter) || isAgency(j) ? null : await serper.recruiterFor(j, FUNC[j.family] ?? '');
+  setKv('recruiter:' + j.id, true);
+  if (x && !peopleOf(j.id).some(p => norm(p.name) === norm(x.name))) run('INSERT INTO people(id,job_id,name,data,at) VALUES(?,?,?,?,?)', newId(), j.id, x.name, JSON.stringify({ name: x.name, title: x.title, company: j.company, team: null, linkedinUrl: x.url, relationship: 'recruiter', confidence: 'Low', why: 'Their public LinkedIn headline says they recruit at this company. Nothing shows they handle this job.', evidence: [{ url: x.url, title: x.source, claim: 'LinkedIn headline names the company and a recruiting role.', statesHiringForThisRole: false }], posts: [], addedBy: 'google' }), now());
+}
+async function findManagers(j, quick) {
+  const r = quick ? await ai.findManager(j, reportingLine(j.description ?? '')?.title) : await ai.findPeople(j);
   for (const old of peopleOf(j.id)) if (old.addedBy === 'ai') run('DELETE FROM people WHERE id=?', old.id);
   for (const x of r.people) run('INSERT INTO people(id,job_id,name,data,at) VALUES(?,?,?,?,?)', newId(), j.id, x.name, JSON.stringify(x), now());
   run('INSERT OR REPLACE INTO research VALUES(?,?,?)', j.id, r.summary + (r.dropped ? ` ${r.dropped} suggested ${r.dropped === 1 ? 'person was' : 'people were'} left out because no source page supported them.` : ''), now());
-  return r.people;
 }
-const bulks = new Map(), idle = () => ({ running: false, done: 0, total: 0, named: 0, confirmed: 0, error: null, stop: false });
+const MANAGES = ['confirmed_hiring_manager', 'likely_decision_maker'];
+const isRecruiter = x => x.relationship === 'recruiter' || x.relationship === 'job_poster' && /recruit|talent|sourc(er|ing)|staffing/i.test(x.title ?? '');
+const bulks = new Map(), idle = () => ({ running: false, done: 0, total: 0, named: 0, recruiters: 0, confirmed: 0, error: null, stop: false });
 const bulkOf = () => bulks.get(uid()) ?? bulks.set(uid(), idle()).get(uid());
 async function runBulk(ids, quick) {
   const bulk = bulkOf();
-  Object.assign(bulk, { running: true, done: 0, total: ids.length, named: 0, confirmed: 0, error: null, stop: false });
+  Object.assign(bulk, { running: true, done: 0, total: ids.length, named: 0, recruiters: 0, confirmed: 0, error: null, stop: false });
   try {
     await J.pool(ids, quick && serper.connected() ? 5 : 2, async id => {
       if (bulk.stop) return;
-      try { const found = await researchPeople(id, quick); if (found.length) bulk.named++; if (found.some(x => x.relationship === 'confirmed_hiring_manager')) bulk.confirmed++; }
+      try { const found = await researchPeople(id, quick); if (found.some(x => MANAGES.includes(x.relationship))) bulk.named++; if (found.some(isRecruiter)) bulk.recruiters++; if (found.some(x => x.relationship === 'confirmed_hiring_manager')) bulk.confirmed++; }
       // Stop at the first failure so a billing or sign-in problem does not repeat for every job.
       catch (e) { bulk.error = ai.explain(e).message; bulk.stop = true; return; }
       bulk.done++;
@@ -104,9 +123,12 @@ function whoFor(j, description) {
   // Someone found to lead the team who also posted the job is supported twice.
   const posted = new Set(own.filter(x => x.relationship === 'job_poster').map(x => norm(x.name)));
   for (const x of own) if (x.relationship === 'likely_decision_maker' && posted.has(norm(x.name))) { x.alsoPosted = true; if (x.confidence === 'Low') x.confidence = 'Medium'; }
+  // The recruiter who posted the job comes before one who only works at the company.
+  const manages = new Set(own.filter(x => MANAGES.includes(x.relationship)).map(x => norm(x.name)));
+  const recruiter = own.filter(x => isRecruiter(x) && !manages.has(norm(x.name))).sort((a, b) => BEST.indexOf(a.relationship) - BEST.indexOf(b.relationship))[0];
   const show = x => x && { ...slim(x), confidence: x.confidence, alsoPosted: !!x.alsoPosted };
   const manager = own.filter(x => ['confirmed_hiring_manager', 'likely_decision_maker'].includes(x.relationship)).sort((a, b) => BEST.indexOf(a.relationship) - BEST.indexOf(b.relationship) || SURE.indexOf(a.confidence) - SURE.indexOf(b.confidence) || !a.linkedinUrl - !b.linkedinUrl)[0];
-  return { manager: show(manager) ?? null, poster: show(own.find(x => ['job_poster', 'recruiter'].includes(x.relationship))) ?? null, reportsTo: line, agency, searchUrl: agency ? null : managerSearch(j, line), researched: [j.id, ...(j.also ?? []).map(x => x.id)].some(researched), contract: J.isContract(j) };
+  return { manager: show(manager) ?? null, poster: show(own.find(x => x.relationship === 'job_poster') ?? recruiter) ?? null, recruiter: show(recruiter) ?? null, askRecruiter: serper.connected() && !agency && !recruiter && ![j.id, ...(j.also ?? []).map(x => x.id)].some(triedRecruiter), reportsTo: line, agency, searchUrl: agency ? null : managerSearch(j, line), researched: [j.id, ...(j.also ?? []).map(x => x.id)].some(researched), contract: J.isContract(j) };
 }
 const brief = (j, p, saved) => {
   const f = p ? fitFor(p, j) : null, { description, ...rest } = j;
@@ -277,7 +299,7 @@ const routes = {
   'POST /api/people/bulk': async b => {
     if (!(await ai.aiStatus()).ok) throw bad('Connect the Claude API to use this. See Settings.', 409);
     if (bulkOf().running) throw bad('Research is already running.', 409);
-    const ids = arr(b.ids, 20).filter(id => J.job(id) && plan.canSee(id) && !get('SELECT 1 x FROM research WHERE job_id=?', id));
+    const ids = arr(b.ids, 20).filter(id => J.job(id) && plan.canSee(id) && (!researched(id) || serper.connected() && !triedRecruiter(id)));
     if (ids.length) auth.spend('managers', ids.length);
     if (ids.length) waitUntil(runBulk(ids, !!b.quick).catch(console.error));
     return { started: ids.length };
