@@ -20,6 +20,8 @@ test('free includes 3 addresses a month, even with clicks at the same moment, an
   assert.match(all4.find(r => r.status === 402).error, /this month's 3 work emails. More on [A-Z][a-z]+ 1\./);
   const got = all4.findIndex(r => r.email) + 1; assert.equal((await mail(got)).email, all4[got - 1].email); assert.equal(await left(), 0); assert.equal(asked, 3);
   assert.equal(Object.values((await go('GET', 'job?id=j')).emails).filter(x => x.email).length, 3);
+  // The list shows the same addresses beside the names
+  const listed = (await go('POST', 'search', { titles: ['Product Manager'], places: [], everything: true })).results.find(j => j.id === 'j'); assert.equal(Object.values(listed.who.emails).filter(x => x.email).length, 3);
 });
 test('an address someone else found stays hidden until this person uses one of theirs', () => {
   const key = all('SELECT item FROM monthly')[0].item; assert.ok(plan.has('email', key));

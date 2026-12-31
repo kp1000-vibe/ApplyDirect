@@ -35,7 +35,7 @@ const cost = () => Math.min(S.theirstack.perSearch, S.theirstack.credits);
 // Sign-in. Shown only when a service is set up on the server.
 const LOGOS = { google: new Raw('<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>'), linkedin: new Raw('<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0A66C2"/><path fill="#fff" d="M7.1 9.6H4V20h3.1V9.6zM5.55 4.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM20 14c0-3-1.6-4.6-3.9-4.6-1.6 0-2.5.8-3 1.6V9.6H10V20h3.1v-5.6c0-1.4.6-2.3 1.9-2.3 1.2 0 1.9.8 1.9 2.4V20H20v-6z"/></svg>') };
 const WHY = { ended: 'You were signed out. Sign in to continue.', expired: 'That sign-in took too long. Try again.', cancelled: 'Sign-in was cancelled.', failed: 'Sign-in did not work. Try again.' };
-const steps = grade => h`<ol class="steps"><li><b>Search</b><span class="mute">Pick a role and a location.</span></li><li><b>See the best first</b><span class="mute">${grade}</span></li><li><b>Apply and reach out</b><span class="mute">Apply, then send the likely hiring manager a note we draft for you.</span></li></ol>`;
+const steps = grade => h`<ol class="steps"><li><b>Search</b><span class="mute">Pick a role and a location.</span></li><li><b>See the best first</b><span class="mute">${grade}</span></li><li><b>Apply and reach out</b><span class="mute">Apply, then send the hiring manager a note we draft for you.</span></li></ol>`;
 function signInPage(services, why) {
   me = null; S = null; found = null; turn++; document.body.classList.remove('found'); document.body.classList.add('out'); $('#account').innerHTML = '';
   $('#signin').innerHTML = put(h`${WHY[why] ? h`<p role="alert">${WHY[why]}</p>` : ''}${services.map(s => h`<a class="btn" href="/auth/${s.id}">${LOGOS[s.id]}Continue with ${s.label}</a>`)}<p class="small">Your resume, grades and email drafts are private to your account.</p>`);
@@ -84,7 +84,6 @@ const refresh = async () => { S = await api('GET', 'state'); drawTop(); };
 // Results
 const intro = () => { document.body.classList.remove('found'); main.innerHTML = put(h`${steps(S.resumeName ? 'Each job is graded A to F against your resume.' : h`<button class="plain" data-act="resume">Add your resume</button> to grade each job A to F.`)}${S.resumeName ? '' : readBy()}${S.alert.fresh.length ? h`<p><button data-act="shownew">Show ${plural(S.alert.fresh.length, 'new job')} from your alert</button></p>` : ''}`); };
 const readBy = () => h`<p class="mute small">${me ? `Your resume is stored in your private ApplyDirect account.${S.ai.ok ? ' Its text is sent to the Claude API to be read.' : ''}` : S.ai.ok ? 'Your resume is stored on this computer. Its text is sent to the Claude API to be read.' : 'Your resume is stored and read on this computer.'}</p>`;
-const ROLE_OF = { confirmed_hiring_manager: 'confirmed hiring manager', likely_decision_maker: 'likely decision-maker, not confirmed', recruiter: 'recruiter', job_poster: 'posted this job' };
 const BOARDS = /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter|dice|monster|builtin|wellfound|remotive|simplyhired|talent|jooble|adzuna|google)\.[a-z.]+$/i;
 const onBoard = u => { try { return BOARDS.test(new URL(u).hostname); } catch { return true; } };
 const short = t => { const s = t.split('|').map(x => x.trim()).filter(Boolean)[0] ?? t; return s.length > 70 ? s.slice(0, s.lastIndexOf(' ', 68)) + '…' : s; };
@@ -94,13 +93,13 @@ const target = ({ who: w }) => w.manager && (w.manager.linkedinUrl || w.manager.
 /** Everyone the email can go to, each once. */
 const recipients = ({ who: w }) => [['Hiring manager', w.manager], ['Recruiter', w.recruiter], ['Posted by', w.manager?.alsoPosted ? null : w.poster]].filter(([, c], i, l) => c && l.findIndex(x => x[1]?.id === c.id) === i);
 function people({ who: w, company }) {
-  const m = w.manager, r = w.recruiter, label = m && (m.relationship === 'confirmed_hiring_manager' ? 'confirmed' : m.confidence === 'Low' ? 'possible, weak evidence' : m.alsoPosted ? 'likely, also posted this job' : 'likely, not confirmed');
+  const m = w.manager, r = w.recruiter, mail = c => h` <span class="address" data-id="${c.id}" aria-live="polite">${address(c, w.emails[c.id])}</span>`;
   const look = t => h`<a href="${w.searchUrl}" target="_blank" rel="noopener">${t}</a>`;
-  return h`<p><b>Hiring manager:</b> ${m ? h`${person(m)} <span class="mute">(${label})</span>${m.linkedinUrl ? '' : h` <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${m.name} ${company}`)}" target="_blank" rel="noopener">Search LinkedIn</a>`}`
+  return h`<p><b>Hiring manager:</b> ${m ? h`${person(m)}${m.linkedinUrl ? '' : h` <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${m.name} ${company}`)}" target="_blank" rel="noopener">Search LinkedIn</a>`}${mail(m)}`
     : w.agency ? h`<span class="mute">not available, because a staffing firm posted this for another company</span>`
     : h`${w.reportsTo ? `the ${w.reportsTo}, name not found` : w.researched ? 'not found on public pages' : 'not looked up yet'}. ${look('Search LinkedIn')}`}</p>
-    ${r ? h`<p><b>Recruiter:</b> ${person(r)} <span class="mute">(${r.relationship === 'job_poster' ? 'posted this job' : 'recruits there, may not handle this job'})</span></p>` : ''}
-    ${w.poster && w.poster.id !== r?.id && !m?.alsoPosted ? h`<p><b>Posted by:</b> ${person(w.poster)}</p>` : ''}`;
+    ${r ? h`<p><b>Recruiter:</b> ${person(r)}${mail(r)}</p>` : ''}
+    ${w.poster && w.poster.id !== r?.id && !m?.alsoPosted ? h`<p><b>Posted by:</b> ${person(w.poster)}${mail(w.poster)}</p>` : ''}`;
 }
 function row(j) {
   const f = j.fit, why = f?.good.filter(g => g.label !== 'Results to lead with').slice(0, 2) ?? [];
@@ -153,7 +152,7 @@ function draw(note = '') {
   document.body.classList.add('found');
   const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready), free = !!found.locked, showRest = restOpen || free;
   main.innerHTML = put(h`<div class="head"><h2>${top.length ? `${plural(top.length, 'recent job')} with a hiring manager to contact` : 'No recent jobs with a hiring manager to contact yet'}</h2>
-    <p class="mute small">Posted in the last 30 days, with the likely hiring manager's LinkedIn profile.${S.profile ? '' : ' Add your resume to grade jobs A to F.'}</p>
+    <p class="mute small">Posted in the last 30 days, with the hiring manager's LinkedIn profile. Names come from public pages, so check the profile before you write.${S.profile ? '' : ' Add your resume to grade jobs A to F.'}</p>
     ${found.also ? h`<p class="small">${found.also}</p>` : ''}${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}${S.hosted ? '' : h`<div id="alerts">${alertBox()}</div>`}<div id="managers">${managersBar()}</div></div>
     ${groups(top)}
     <section class="rest">${free ? rest.length ? h`<h3>More matched jobs</h3><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.</p>` : top.length ? '' : h`<p class="mute">${found.locked.count ? 'No jobs are unlocked for this search yet.' : 'Nothing matched. Try another role or a wider location.'}</p>` : rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : h`<p class="mute">${top.length ? 'That is everything found so far.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
@@ -187,7 +186,7 @@ async function search(mode) {
 }
 
 // The email draft
-const advice = c => !c ? 'Nobody is named on this job, so the email is addressed to the hiring team. Look for the manager on LinkedIn first if you can.' : ({ confirmed_hiring_manager: 'They are hiring for this role, so ask for a short call.', likely_decision_maker: c.alsoPosted ? 'They posted this job and probably lead the team, so ask for a short call.' : 'They are probably close to this role but not confirmed as the hiring manager, so ask if they are the right person.' })[c.relationship] ?? (c.relationship === 'recruiter' || /recruit|talent|people|human|staffing|sourcer|\bHR\b/i.test(c.title ?? '') ? 'They look like a recruiter, so ask them to pass your note to the hiring manager.' : 'They posted this job and may or may not be the hiring manager, so ask for a short call or who to speak to.');
+const advice = c => !c ? 'Nobody is named on this job, so the email is addressed to the hiring team. Look for the manager on LinkedIn first if you can.' : ({ confirmed_hiring_manager: 'They are hiring for this role, so ask for a short call.', likely_decision_maker: c.alsoPosted ? 'They posted this job, so ask for a short call.' : 'Ask if they are the right person for this role.' })[c.relationship] ?? (c.relationship === 'recruiter' || /recruit|talent|people|human|staffing|sourcer|\bHR\b/i.test(c.title ?? '') ? 'Ask them to pass your note to the hiring manager.' : 'They posted this job, so ask for a short call or who to speak to.');
 async function openMail(b) {
   const el = b.closest('.job'), open = $('.mail', el);
   if (open) { open.remove(); b.textContent = 'Draft email'; b.setAttribute('aria-expanded', false); return; }
@@ -199,11 +198,17 @@ async function openMail(b) {
   await writeTo(j, c, box);
 }
 /** The verified work email, or a button to look for one. */
-const address = (c, x) => !c || !S.emails && !x ? '' : x?.email ? h`<div class="row"><b>Work email:</b><a href="mailto:${x.email}">${x.email}</a><span class="mute small">verified</span><button data-act="copyaddress" data-email="${x.email}">Copy address</button></div>${x.note ? h`<p class="bad small">${x.note}</p>` : ''}`
-  : x ? h`<p class="small"><b>Work email:</b> no verified address was found. ${x.note ?? ''}${c.linkedinUrl ? ' Try a LinkedIn message instead.' : ''}</p>`
-  : S.plan.emails.left ? h`<div class="row"><button data-act="address" data-id="${c.id}">Find work email</button><span class="mute small">${S.plan.emails.left} of ${S.plan.emails.limit} left this month. Only a verified address counts.</span></div>`
-  : h`<p class="small"><b>Work email:</b> you have used this month's ${S.plan.emails.limit}. More on ${S.plan.resets}.${S.plan.premium ? '' : ` Premium will include ${S.plan.offer.email} a month.`}</p>`;
-/** Shows the saved draft for one person, or writes it. Each person keeps their own draft. */
+const address = (c, x) => !S.emails && !x ? '' : x?.email ? h`<a href="mailto:${x.email}">${x.email}</a> <button class="plain" data-act="copyaddress" data-email="${x.email}">Copy</button>${x.note ? h` <span class="bad">${x.note}</span>` : ''}`
+  : x ? h`<span class="mute">No verified work email found.</span>`
+  : S.plan.emails.left ? h`<button class="find" data-act="address" data-id="${c.id}">Find email (${S.plan.emails.left} left)</button>`
+  : h`<span class="mute">You have used this month's ${S.plan.emails.limit} emails. More on ${S.plan.resets}.</span>`;
+/** Web mail pages that open with a message filled in. The person sends it themselves. */
+const MAIL = {
+  gmail: ['Gmail', (t, s, b) => `https://mail.google.com/mail/?view=cm&fs=1&to=${t}&su=${s}&body=${b}`],
+  outlook: ['Outlook', (t, s, b) => `https://outlook.live.com/mail/0/deeplink/compose?to=${t}&subject=${s}&body=${b}`],
+  yahoo: ['Yahoo', (t, s, b) => `https://compose.mail.yahoo.com/?to=${t}&subject=${s}&body=${b}`],
+  app: ['Email app', (t, s, b) => `mailto:${t}?subject=${s}&body=${b}`],
+};
 async function writeTo(j, c, el) {
   const to = c?.name ?? 'the hiring team', box = $('.draft', el), choices = [...el.querySelectorAll('[data-to]')];
   // One draft is written at a time, so none is paid for twice.
@@ -218,10 +223,10 @@ async function writeTo(j, c, el) {
     }
     const lead = j.fit?.good.find(g => g.label === 'Results to lead with')?.text.split(' / ')[0];
     box.innerHTML = put(h`<p><b>Suggested approach:</b> ${advice(c)}${lead ? ` Lead with this result: ${lead}` : ''}</p>${note ? h`<p class="small mute">${note}</p>` : ''}
-      <div class="address" aria-live="polite">${address(c, known.emails[c?.id])}</div>
       <label>Subject<input data-k="emailSubject" data-draft="${o.id}" value="${o.emailSubject}"></label>
       <label>Email to ${to}<textarea data-k="emailBody" data-draft="${o.id}">${o.emailBody}</textarea></label>
-      <div class="row"><button class="pri" data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it. Email addresses are never guessed.</span></div>`);
+      <div class="row"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<button class="${k === 'gmail' ? 'pri' : ''}" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}">${name}</button>`)}</div>
+      <div class="row"><button data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it.</span></div>`);
   } catch (e) { box.innerHTML = put(h`<p class="bad">${e.message}</p>`); }
   for (const x of choices) x.removeAttribute('aria-disabled');
 }
@@ -283,9 +288,22 @@ const acts = {
   mail: openMail,
   async address(b) {
     const j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)[1], box = b.closest('.address');
-    box.innerHTML = put(busy(`Looking for ${c.name.split(' ')[0]}'s work email`));
-    try { const x = await api('POST', 'people/email', { jobId: j.id, personId: c.id }); S.plan = x.plan; box.innerHTML = put(address(c, x)); }
-    catch (e) { box.innerHTML = put(h`<p class="bad small">${e.message}</p>${address(c)}`); }
+    box.innerHTML = put(h`<span class="mute">Looking for ${c.name.split(' ')[0]}'s work email…</span>`);
+    try {
+      const { plan, ...x } = await api('POST', 'people/email', { jobId: j.id, personId: c.id }); S.plan = plan;
+      // The same person can be named on several jobs at the company.
+      for (const o of found.results) if (o.company === j.company) for (const [, p] of recipients(o)) if (p.name === c.name && p.linkedinUrl === c.linkedinUrl) o.who.emails[p.id] = x;
+    } catch (e) { box.innerHTML = put(h`<span class="bad">${e.message}</span> ${address(c)}`); return; }
+    for (const el of document.querySelectorAll('.job .address')) {
+      const o = found.results.find(x => x.id === el.closest('.job').dataset.id), p = recipients(o).find(([, p]) => String(p.id) === el.dataset.id)?.[1];
+      if (p && (el === box || $('.find', el) || o.who.emails[p.id])) el.innerHTML = put(address(p, o.who.emails[p.id]));
+    }
+  },
+  openin(b) {
+    const m = b.closest('.mail'), j = found.results.find(x => x.id === b.closest('.job').dataset.id), [name, link] = MAIL[b.dataset.in], to = j.who.emails[b.dataset.id]?.email ?? '', where = b.dataset.in === 'app' ? 'your email app' : name;
+    const subject = $('[data-k=emailSubject]', m).value, body = $('[data-k=emailBody]', m).value, url = link(encodeURIComponent(to), encodeURIComponent(subject), encodeURIComponent(body.replace(/\r?\n/g, '\r\n')));
+    const a = document.createElement('a'); a.href = url; if (b.dataset.in !== 'app') { a.target = '_blank'; a.rel = 'noopener noreferrer'; } a.click();
+    toast(to ? `Opening ${where}. Check the email, then send it.` : `Opening ${where}. Add the address yourself, or click Find email beside the name first.`);
   },
   async copyaddress(b) { await navigator.clipboard.writeText(b.dataset.email); toast('Address copied'); },
   to(b) {

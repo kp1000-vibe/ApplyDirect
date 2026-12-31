@@ -119,6 +119,8 @@ async function runBulk(ids, quick, fresh = []) {
 const isAgency = j => kv('agencies', []).includes(j.company.toLowerCase()) || /staffing|recruit(ing|ment|ers)|talent (partners|solutions|group)|cybercoders|robert half|jobot|\bmotion recruitment\b|programmers\.io/i.test(j.company);
 const SURE = ['High', 'Medium', 'Low'];
 /** Who likely manages the role, and who posted it, kept apart so a recruiter is never shown as the manager. */
+/** Work emails this person has already used one of their lookups on, and lookups that found nothing. */
+const emailsFor = j => Object.fromEntries(peopleFor(j).map(p => { const who = { ...p, company: j.company }, x = email.saved(who); return [p.id, x?.email && !plan.has('email', email.keyFor(who)) ? null : x]; }).filter(x => x[1]));
 function whoFor(j, description) {
   const own = [...new Set([j.id, ...(j.also ?? []).map(x => x.id)])].flatMap(peopleOf), line = reportingLine(description ?? '')?.title ?? null, agency = isAgency(j);
   // Someone found to lead the team who also posted the job is supported twice.
@@ -134,7 +136,7 @@ function whoFor(j, description) {
 const brief = (j, p, saved) => {
   const f = p ? fitFor(p, j) : null, { description, ...rest } = j;
   const target = (p?.prefs?.companies ?? []).some(c => norm(j.company) === norm(c));
-  return { ...rest, listed: (isListed(j.company) || isFunded(j.company)) && !isAgency(j), startup: isFunded(j.company), target, saved: saved.get(j.id)?.stage ?? null, contacts: get('SELECT count(*) n FROM people WHERE job_id=?', j.id).n, contact: contactFor(j), who: whoFor(j, description), fit: f && { score: f.score, category: f.category, by: f.by, grade: grade(f.score), good: f.good.slice(0, 4), gap: f.gaps[0] ?? null } };
+  return { ...rest, listed: (isListed(j.company) || isFunded(j.company)) && !isAgency(j), startup: isFunded(j.company), target, saved: saved.get(j.id)?.stage ?? null, contacts: get('SELECT count(*) n FROM people WHERE job_id=?', j.id).n, contact: contactFor(j), who: { ...whoFor(j, description), emails: emailsFor(j) }, fit: f && { score: f.score, category: f.category, by: f.by, grade: grade(f.score), good: f.good.slice(0, 4), gap: f.gaps[0] ?? null } };
 };
 const must = id => {
   const j = J.job(String(id ?? '')); if (!j) throw bad('That job is no longer in the list.', 404);
@@ -282,7 +284,7 @@ const routes = {
   'GET /api/matches': async () => listing(await myMatches()),
   'GET /api/job': async (_, url) => {
     const j = await J.withDetail(must(url.searchParams.get('id')), true), p = profile();
-    return { job: j, qualifications: qualifications(j.description ?? ''), reporting: reportingLine(j.description ?? ''), fit: p ? fitFor(p, j) : null, people: peopleFor(j), emails: Object.fromEntries(peopleFor(j).map(p => { const who = { ...p, company: j.company }, x = email.saved(who); return [p.id, x?.email && !plan.has('email', email.keyFor(who)) ? null : x]; }).filter(x => x[1])), research: get('SELECT * FROM research WHERE job_id=?', j.id) ?? null, links: searchLinks(j), saved: get('SELECT * FROM saved WHERE user_id=? AND job_id=?', uid(), j.id) ?? null, outreach: all('SELECT * FROM outreach WHERE user_id=? AND job_id=? ORDER BY id DESC', uid(), j.id).map(o => ({ id: o.id, personId: o.person_id, at: o.at, ...JSON.parse(o.data) })) };
+    return { job: j, qualifications: qualifications(j.description ?? ''), reporting: reportingLine(j.description ?? ''), fit: p ? fitFor(p, j) : null, people: peopleFor(j), emails: emailsFor(j), research: get('SELECT * FROM research WHERE job_id=?', j.id) ?? null, links: searchLinks(j), saved: get('SELECT * FROM saved WHERE user_id=? AND job_id=?', uid(), j.id) ?? null, outreach: all('SELECT * FROM outreach WHERE user_id=? AND job_id=? ORDER BY id DESC', uid(), j.id).map(o => ({ id: o.id, personId: o.person_id, at: o.at, ...JSON.parse(o.data) })) };
   },
   'POST /api/job/analyze': async b => {
     const j = await J.withDetail(must(b.id)), p = profile(); if (!p) throw bad('Add your resume first.', 409);

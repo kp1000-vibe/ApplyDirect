@@ -55,6 +55,7 @@ button:hover,.btn:hover{border-color:var(--brand)}.pri{background:var(--brand);b
 .group{padding:24px 0 14px;font-size:19px}
 .mail{grid-column:1/-1;margin-top:16px;padding:20px;border-radius:18px;animation:rise .3s cubic-bezier(.2,.8,.3,1);background:var(--tint);display:grid;gap:14px}
 .mail .draft{display:contents}.mail .seg{flex-wrap:wrap;background:var(--bg)}.mail .seg [aria-disabled]{cursor:progress}.mail label{display:grid;gap:4px;font-size:14px;font-weight:600}.mail input,.mail textarea{font:inherit;font-weight:400;font-size:16px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}.mail textarea{field-sizing:content;min-height:260px;line-height:1.55;resize:vertical}
+.address{display:inline-flex;flex-wrap:wrap;gap:0 10px;align-items:center;vertical-align:middle}.address .find{min-height:32px;padding:2px 14px;font-size:14px}.address .plain{min-height:32px!important;color:var(--brand)}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #cv{width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:24px;border:0;border-radius:18px;background:var(--bg);color:var(--ink);overscroll-behavior:contain}#cv[open]{display:grid;gap:14px;align-content:start}#cv::backdrop{background:#1c1530a6}
 .cvtop{display:flex;justify-content:space-between;align-items:center;gap:16px}.cvtop h2{font-size:24px}.cvtop .plain{min-height:44px}.cvnotes{margin:0;padding:12px 16px 12px 34px;border-radius:12px;background:var(--tint);display:grid;gap:4px}
