@@ -197,13 +197,15 @@ async function openMail(b) {
   box.innerHTML = put(h`${who.length > 1 ? h`<div class="row"><b id="to-${j.id}">Write to</b><div class="seg" role="group" aria-labelledby="to-${j.id}">${who.map(([role, p]) => h`<button data-act="to" data-to="${p.id}" aria-pressed="${p.id === c?.id}">${role}: ${p.name.split(' ')[0]}</button>`)}</div></div>` : ''}<div class="draft"></div>`);
   await writeTo(j, c, box);
 }
-/** The verified work email, or a button to look for one. */
-const address = (c, x) => !S.emails && !x ? '' : x?.email ? h`<a href="mailto:${x.email}">${x.email}</a> <button class="plain" data-act="copyaddress" data-email="${x.email}">Copy</button>${x.note ? h` <span class="bad">${x.note}</span>` : ''}`
-  : x ? h`<span class="mute">No verified work email found.</span>`
-  : S.plan.emails.left ? h`<button class="find" data-act="address" data-id="${c.id}">Find email (${S.plan.emails.left} left)</button>`
-  : h`<span class="mute">You have used this month's ${S.plan.emails.limit} emails. More on ${S.plan.resets}.</span>`;
+/** The verified work email, shown once a draft to that person has been opened. */
+const address = (c, x) => x?.email ? h`<a href="mailto:${x.email}">${x.email}</a> <button class="plain" data-act="copyaddress" data-email="${x.email}">Copy</button>${x.note ? h` <span class="bad">${x.note}</span>` : ''}` : x ? h`<span class="mute">No verified work email found.</span>` : '';
+const finding = new Map(); // lookups under way, so one person is never paid for twice
 /** Looks up one person's work email and shows it beside their name. */
-async function findEmail(j, c) {
+function findEmail(j, c) {
+  if (!finding.has(c.id)) finding.set(c.id, lookUp(j, c).finally(() => finding.delete(c.id)));
+  return finding.get(c.id);
+}
+async function lookUp(j, c) {
   const spots = () => [...document.querySelectorAll('.job .address')].map(el => { const o = found.results.find(x => x.id === el.closest('.job').dataset.id); return [el, o, recipients(o).find(([, p]) => String(p.id) === el.dataset.id)?.[1]]; }).filter(x => x[2]);
   const here = () => spots().filter(([, o, p]) => o === j && p.id === c.id).map(x => x[0]);
   for (const el of here()) el.innerHTML = put(h`<span class="mute">Looking for ${c.name.split(' ')[0]}'s work email…</span>`);
@@ -211,9 +213,9 @@ async function findEmail(j, c) {
     const { plan, ...x } = await api('POST', 'people/email', { jobId: j.id, personId: c.id }); S.plan = plan;
     // The same person can be named on several jobs at the company.
     for (const o of found.results) if (o.company === j.company) for (const [, p] of recipients(o)) if (p.name === c.name && p.linkedinUrl === c.linkedinUrl) o.who.emails[p.id] = x;
-    j.who.emails[c.id] = x; for (const el of document.querySelectorAll('.finds')) if (el.dataset.id === String(c.id)) el.remove();
-  } catch (e) { for (const el of here()) el.innerHTML = put(h`<span class="bad">${e.message}</span> ${address(c)}`); throw e; }
-  for (const [el, o, p] of spots()) if ($('.find', el) || o.who.emails[p.id]) el.innerHTML = put(address(p, o.who.emails[p.id]));
+    j.who.emails[c.id] = x; if (x.email) toast(`Work email found. ${plan.emails.left} of ${plan.emails.limit} left this month.`);
+  } catch (e) { for (const el of here()) el.innerHTML = put(h`<span class="bad">${e.message}</span>`); throw e; }
+  for (const [el, o, p] of spots()) if (o.who.emails[p.id]) el.innerHTML = put(address(p, o.who.emails[p.id]));
 }
 /** Web mail pages that open with a message filled in. The person sends it themselves. */
 const MAIL = {
@@ -227,6 +229,8 @@ async function writeTo(j, c, el) {
   // One draft is written at a time, so none is paid for twice.
   for (const x of choices) { x.setAttribute('aria-pressed', x.dataset.to === String(c?.id)); x.setAttribute('aria-disabled', true); }
   box.innerHTML = put(busy(`Writing to ${to}`));
+  // Their address is found while the draft is written. A problem shows beside the name.
+  if (c && S.emails && !j.who.emails[c.id]) findEmail(j, c).catch(() => {});
   try {
     const known = await api('GET', `job?id=${encodeURIComponent(j.id)}`);
     let o = known.outreach.find(x => x.personId === (c?.id ?? null)), note = '';
@@ -238,7 +242,7 @@ async function writeTo(j, c, el) {
     box.innerHTML = put(h`<p><b>Suggested approach:</b> ${advice(c)}${lead ? ` Lead with this result: ${lead}` : ''}</p>${note ? h`<p class="small mute">${note}</p>` : ''}
       <label>Subject<input data-k="emailSubject" data-draft="${o.id}" value="${o.emailSubject}"></label>
       <label>Email to ${to}<textarea data-k="emailBody" data-draft="${o.id}">${o.emailBody}</textarea></label>
-      <div class="row"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<button class="${k === 'gmail' ? 'pri' : ''}" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}">${name}</button>`)}${c && S.emails && !j.who.emails[c.id] && S.plan.emails.left ? h`<span class="mute small finds" data-id="${c.id}">Finds ${c.name.split(' ')[0]}'s email and fills it in.</span>` : ''}</div>
+      <div class="row"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<button class="${k === 'gmail' ? 'pri' : ''}" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}">${name}</button>`)}</div>
       <div class="row"><button data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it.</span></div>`);
   } catch (e) { box.innerHTML = put(h`<p class="bad">${e.message}</p>`); }
   for (const x of choices) x.removeAttribute('aria-disabled');
@@ -299,10 +303,9 @@ const acts = {
   again: () => search('local'),
   async managers(b) { b.disabled = true; try { await api('POST', 'people/bulk', { ids: lacking().map(j => j.id), quick: true }); await refresh(); $('#managers').innerHTML = put(managersBar()); follow(); } catch (e) { b.disabled = false; throw e; } },
   mail: openMail,
-  address(b) { const j = found.results.find(x => x.id === b.closest('.job').dataset.id); return findEmail(j, recipients(j).find(([, p]) => String(p.id) === b.dataset.id)[1]); },
   async openin(b) {
     const m = b.closest('.mail'), j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)?.[1], [name, link] = MAIL[b.dataset.in], app = b.dataset.in === 'app', where = app ? 'your email app' : name;
-    const known = () => c && j.who.emails[c.id], look = c && S.emails && !known() && S.plan.emails.left > 0;
+    const known = () => c && j.who.emails[c.id], look = c && S.emails && !known() && (S.plan.emails.left > 0 || finding.has(c.id));
     // The tab opens during the click, because browsers block tabs opened after waiting.
     const tab = app ? null : window.open('', '_blank'); if (tab) { tab.opener = null; tab.document.title = `Opening ${name}`; if (look) tab.document.body.textContent = `Finding ${c.name}'s work email. ${name} opens next.`; }
     let why = '';
