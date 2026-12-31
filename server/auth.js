@@ -104,7 +104,7 @@ export async function visit(req, url) {
 }
 
 // What one person, and everyone together, can use per day. The owner has no personal limit but counts toward the total.
-export const LIMITS = { jobs: [30, 100, 'new jobs'], managers: [20, 200, 'hiring manager lookups'], emails: [20, 200, 'emails written by Claude'], resumes: [5, 50, 'resumes read by Claude'], builds: [5, 50, 'resumes written by Claude'] };
+export const LIMITS = { jobs: [30, 100, 'new jobs'], managers: [20, 200, 'hiring manager lookups'], emails: [20, 200, 'emails written by Claude'], addresses: [10, 50, 'work email lookups'], resumes: [5, 50, 'resumes read by Claude'], builds: [5, 50, 'resumes written by Claude'] };
 export function spend(kind, n = 1) {
   if (!on()) return;
   const id = uid(), day = now().slice(0, 10), [each, total, label] = LIMITS[kind];

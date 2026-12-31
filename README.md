@@ -103,6 +103,8 @@ Put each client ID and secret in `.env` and restart. Online, set `APP_URL` to th
 
 Set `SERPER_API_KEY` in `.env` and restart to make "Find hiring managers" use Google results from [serper.dev](https://serper.dev) instead of Claude's web search. Each job uses 4 to 6 Serper searches. One of them looks for a recruiter whose public LinkedIn headline says they recruit at the company. They are shown next to the hiring manager and marked "may not handle this job", unless they posted it. It sends the company, job title and function, never your resume.
 
+Set `MONID_API_KEY` in `.env` (or in Vercel) to add "Find work email" to the email draft. It runs only on a click and asks [Monid](https://monid.ai) for an address that Anymail Finder has checked, about $0.02 each and nothing when none is found. It sends the person's LinkedIn link, or their name and company, and nothing about you. Answers are saved, so the same person is not paid for twice. The daily limit is `addresses` in `server/auth.js`.
+
 ## Vercel
 
 A private copy for one person can run on Vercel. Import the GitHub repository there and add `APP_PASSWORD` (at least 12 characters) as an environment variable. The browser asks for it, with any user name, and nothing opens without it.
@@ -132,3 +134,4 @@ Without both settings the copy is temporary, and it says so under the search box
 - [ ] Check that TheirStack's terms allow showing its job data to paying customers
 - [ ] Test the price with the first 10 to 20 users
 - [ ] Review the daily limits (`LIMITS` in `server/auth.js`)
+- [ ] Say in the privacy policy that work emails are looked up through Monid, let people ask for theirs to be removed, and decide a monthly limit per user

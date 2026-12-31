@@ -180,6 +180,10 @@ async function openMail(b) {
   box.innerHTML = put(h`${who.length > 1 ? h`<div class="row"><b id="to-${j.id}">Write to</b><div class="seg" role="group" aria-labelledby="to-${j.id}">${who.map(([role, p]) => h`<button data-act="to" data-to="${p.id}" aria-pressed="${p.id === c?.id}">${role}: ${p.name.split(' ')[0]}</button>`)}</div></div>` : ''}<div class="draft"></div>`);
   await writeTo(j, c, box);
 }
+/** The verified work email, or a button to look for one. */
+const address = (c, x) => !c || !S.emails && !x ? '' : x?.email ? h`<div class="row"><b>Work email:</b><a href="mailto:${x.email}">${x.email}</a><span class="mute small">verified</span><button data-act="copyaddress" data-email="${x.email}">Copy address</button></div>${x.note ? h`<p class="bad small">${x.note}</p>` : ''}`
+  : x ? h`<p class="small"><b>Work email:</b> no verified address was found. ${x.note ?? ''}${c.linkedinUrl ? ' Try a LinkedIn message instead.' : ''}</p>`
+  : h`<div class="row"><button data-act="address" data-id="${c.id}">Find work email</button><span class="mute small">About 2 cents, only if a verified address is found.</span></div>`;
 /** Shows the saved draft for one person, or writes it. Each person keeps their own draft. */
 async function writeTo(j, c, el) {
   const to = c?.name ?? 'the hiring team', box = $('.draft', el), choices = [...el.querySelectorAll('[data-to]')];
@@ -187,16 +191,18 @@ async function writeTo(j, c, el) {
   for (const x of choices) { x.setAttribute('aria-pressed', x.dataset.to === String(c?.id)); x.setAttribute('aria-disabled', true); }
   box.innerHTML = put(busy(`Writing to ${to}`));
   try {
-    let o = (await api('GET', `job?id=${encodeURIComponent(j.id)}`)).outreach.find(x => x.personId === (c?.id ?? null)), note = '';
+    const known = await api('GET', `job?id=${encodeURIComponent(j.id)}`);
+    let o = known.outreach.find(x => x.personId === (c?.id ?? null)), note = '';
     if (!o) {
       const ask = ai => api('POST', 'outreach', { jobId: j.id, personId: c?.id ?? null, ai });
       try { o = (await ask(S.ai.ok)).outreach; } catch (e) { if (!S.ai.ok) throw e; o = (await ask(false)).outreach; note = `Claude could not write this one (${e.message}) so it uses a standard layout.`; }
     }
     const lead = j.fit?.good.find(g => g.label === 'Results to lead with')?.text.split(' / ')[0];
     box.innerHTML = put(h`<p><b>Suggested approach:</b> ${advice(c)}${lead ? ` Lead with this result: ${lead}` : ''}</p>${note ? h`<p class="small mute">${note}</p>` : ''}
+      <div class="address" aria-live="polite">${address(c, known.emails[c?.id])}</div>
       <label>Subject<input data-k="emailSubject" data-draft="${o.id}" value="${o.emailSubject}"></label>
       <label>Email to ${to}<textarea data-k="emailBody" data-draft="${o.id}">${o.emailBody}</textarea></label>
-      <div class="row"><button class="pri" data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it. Email addresses are not listed or guessed.</span></div>`);
+      <div class="row"><button class="pri" data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it. Email addresses are never guessed.</span></div>`);
   } catch (e) { box.innerHTML = put(h`<p class="bad">${e.message}</p>`); }
   for (const x of choices) x.removeAttribute('aria-disabled');
 }
@@ -256,6 +262,13 @@ const acts = {
   again: () => search('local'),
   async managers(b) { b.disabled = true; try { await api('POST', 'people/bulk', { ids: lacking().map(j => j.id), quick: true }); await refresh(); $('#managers').innerHTML = put(managersBar()); follow(); } catch (e) { b.disabled = false; throw e; } },
   mail: openMail,
+  async address(b) {
+    const j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)[1], box = b.closest('.address');
+    box.innerHTML = put(busy(`Looking for ${c.name.split(' ')[0]}'s work email`));
+    try { box.innerHTML = put(address(c, await api('POST', 'people/email', { jobId: j.id, personId: c.id }))); }
+    catch (e) { box.innerHTML = put(h`<p class="bad small">${e.message}</p>${address(c)}`); }
+  },
+  async copyaddress(b) { await navigator.clipboard.writeText(b.dataset.email); toast('Address copied'); },
   to(b) {
     if (b.getAttribute('aria-disabled') || b.getAttribute('aria-pressed') === 'true') return;
     const j = found.results.find(x => x.id === b.closest('.job').dataset.id);

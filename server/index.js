@@ -10,6 +10,7 @@ import * as TS from './theirstack.js';
 import { isFunded } from './funded.js';
 import { isListed } from './listed.js';
 import * as serper from './serper.js';
+import * as email from './email.js';
 import * as ai from './ai.js';
 import * as auth from './auth.js';
 import * as alerts from './alerts.js';
@@ -247,7 +248,7 @@ const routes = {
     alerts.save({ every: b.every, role, place }, forAlerts.match); return { alert: alerts.current() };
   },
   'GET /api/state': async () => ({
-    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), hosted: hosted(), lasting: !hosted() || store.on(), plan: plan.premium() ? { premium: true } : { premium: false, daily: plan.DAILY, left: plan.left() }, alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
+    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), emails: email.connected(), hosted: hosted(), lasting: !hosted() || store.on(), plan: plan.premium() ? { premium: true } : { premium: false, daily: plan.DAILY, left: plan.left() }, alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
     boards: all('SELECT id,source,company,fetched_at,error,jobs,custom FROM boards ORDER BY company'), levels: LEVELS, families: FAMILY_NAMES, locations: LOCATIONS, factorLabels: FACTOR_LABEL, defaults: DEFAULT_WEIGHTS,
     counts: { jobs: get("SELECT count(*) n FROM jobs WHERE status!='closed' AND (posted_at IS NULL OR posted_at>=?)", J.oldest()).n, saved: get('SELECT count(*) n FROM saved WHERE user_id=?', uid()).n, people: get('SELECT count(*) n FROM people').n },
   }),
@@ -281,7 +282,7 @@ const routes = {
   'GET /api/matches': async () => listing(await myMatches()),
   'GET /api/job': async (_, url) => {
     const j = await J.withDetail(must(url.searchParams.get('id')), true), p = profile();
-    return { job: j, qualifications: qualifications(j.description ?? ''), reporting: reportingLine(j.description ?? ''), fit: p ? fitFor(p, j) : null, people: peopleFor(j), research: get('SELECT * FROM research WHERE job_id=?', j.id) ?? null, links: searchLinks(j), saved: get('SELECT * FROM saved WHERE user_id=? AND job_id=?', uid(), j.id) ?? null, outreach: all('SELECT * FROM outreach WHERE user_id=? AND job_id=? ORDER BY id DESC', uid(), j.id).map(o => ({ id: o.id, personId: o.person_id, at: o.at, ...JSON.parse(o.data) })) };
+    return { job: j, qualifications: qualifications(j.description ?? ''), reporting: reportingLine(j.description ?? ''), fit: p ? fitFor(p, j) : null, people: peopleFor(j), emails: Object.fromEntries(peopleFor(j).map(p => [p.id, email.saved({ ...p, company: j.company })]).filter(x => x[1])), research: get('SELECT * FROM research WHERE job_id=?', j.id) ?? null, links: searchLinks(j), saved: get('SELECT * FROM saved WHERE user_id=? AND job_id=?', uid(), j.id) ?? null, outreach: all('SELECT * FROM outreach WHERE user_id=? AND job_id=? ORDER BY id DESC', uid(), j.id).map(o => ({ id: o.id, personId: o.person_id, at: o.at, ...JSON.parse(o.data) })) };
   },
   'POST /api/job/analyze': async b => {
     const j = await J.withDetail(must(b.id)), p = profile(); if (!p) throw bad('Add your resume first.', 409);
@@ -345,6 +346,14 @@ const routes = {
     const r = run('INSERT INTO outreach(id,user_id,job_id,person_id,data,at) VALUES(?,?,?,?,?,?)', newId(), uid(), j.id, person?.id ?? null, JSON.stringify({ ...d, to: person?.name ?? null }), now());
     return { outreach: { id: Number(r.lastInsertRowid), personId: person?.id ?? null, to: person?.name ?? null, ...d } };
   },
+  // Only on a click, for one person, because an address costs about 2 cents.
+  'POST /api/people/email': async b => {
+    if (!email.connected()) throw bad('Work email lookup is not set up.', 409);
+    const j = must(b.jobId), x = contactById(j, +b.personId); if (!x) throw bad('That person is no longer listed for this job.', 404);
+    const p = { name: x.name, linkedinUrl: x.linkedinUrl, company: j.company }, had = email.saved(p); if (had) return had;
+    auth.spend('addresses');
+    try { return await email.find(p); } catch (e) { auth.spend('addresses', -1); throw e; }
+  },
   'PUT /api/outreach': async b => {
     const o = get('SELECT * FROM outreach WHERE id=? AND user_id=?', +b.id, uid()); if (!o) throw bad('That draft no longer exists.', 404);
     const d = JSON.parse(o.data); for (const k of ['connection', 'message', 'emailSubject', 'emailBody']) if (k in b) d[k] = String(b[k]).slice(0, 5000);
@@ -403,7 +412,7 @@ const routes = {
 };
 
 // With sign-in on, or online, only what the page uses is open. The other routes change data that everyone shares.
-const SIGNED_IN = new Set(['GET /api/state', 'POST /api/resume', 'DELETE /api/profile', 'POST /api/search', 'POST /api/theirstack', 'GET /api/job', 'POST /api/people/bulk', 'POST /api/outreach', 'PUT /api/outreach', 'PUT /api/alert', 'GET /api/places', 'GET /api/cv', 'POST /api/cv', 'GET /api/cv/file']);
+const SIGNED_IN = new Set(['GET /api/state', 'POST /api/resume', 'DELETE /api/profile', 'POST /api/search', 'POST /api/theirstack', 'GET /api/job', 'POST /api/people/bulk', 'POST /api/outreach', 'POST /api/people/email', 'PUT /api/outreach', 'PUT /api/alert', 'GET /api/places', 'GET /api/cv', 'POST /api/cv', 'GET /api/cv/file']);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const port = +process.env.PORT || 4173;
 /** Answers one request. Online, api/index.js checks the password first. */
