@@ -78,7 +78,7 @@ A title that names a level, such as "Head of Product", also finds the levels tha
 
 ## Free and Premium
 
-The free plan unlocks 3 new matching jobs a day (`DAILY` in `server/plan.js`), across all searches, best first. Unlocked jobs stay visible. The page only receives the number of hidden jobs, and requests about a hidden job are refused. The day changes at midnight New York time. There are no payments yet: set `PREMIUM=1` to open a whole copy, or `PREMIUM_EMAILS` for signed-in people.
+The free plan unlocks 3 new matching jobs a day (`DAILY` in `server/plan.js`), across all searches, best first. Unlocked jobs stay visible. The page only receives the number of hidden jobs, and requests about a hidden job are refused. The day changes at midnight New York time. Each month, Free includes 3 verified work emails, and Premium includes 100 plus 150 jobs with lookups and Claude drafts (`MONTHLY` in `server/plan.js`). A job or person counts once and stays available. An address that is not found does not count. Months also change at midnight New York time, and the limits apply to every copy, including your own. There are no payments yet: set `PREMIUM=1` to open a whole copy, or `PREMIUM_EMAILS` for signed-in people.
 
 ## Locations
 
@@ -130,8 +130,8 @@ Without both settings the copy is temporary, and it says so under the search box
 - [ ] Add a privacy policy and a way for people to delete their account
 - [ ] Turn on email alerts: set `RESEND_API_KEY`, verify a domain at Resend and set `ALERT_FROM`, so alerts can reach other people
 - [ ] Send alerts at 8:00 in each person's own time zone
-- [ ] Add payments and a way to buy Premium, and replace "Premium is coming soon" (`premiumCard` in `public/app.js`). The free limit of 3 new jobs a day is built. Suggested, not confirmed: Pro at $19 a month or $45 for 3 months, with 50 lookups, 50 emails and 200 new jobs; Free with 3 lookups and 3 emails
+- [ ] Add payments and a way to buy Premium, and replace "Premium is coming soon" (`premiumCard` in `public/app.js`). The free limit of 3 new jobs a day is built. Suggested, not confirmed: $19 a month or $45 for 3 months. The monthly limits are built (`MONTHLY` in `server/plan.js`)
 - [ ] Check that TheirStack's terms allow showing its job data to paying customers
 - [ ] Test the price with the first 10 to 20 users
 - [ ] Review the daily limits (`LIMITS` in `server/auth.js`)
-- [ ] Say in the privacy policy that work emails are looked up through Monid, let people ask for theirs to be removed, and decide a monthly limit per user
+- [ ] Say in the privacy policy that work emails are looked up through Monid, let people ask for theirs to be removed

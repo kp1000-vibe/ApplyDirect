@@ -15,7 +15,7 @@ test('searching while new jobs are being fetched uses up nothing', async () => {
 });
 test('three jobs unlock a day, starting with one that has a hiring manager', async () => {
   const r = await search(); first = ids(r); assert.equal(first.length, 3); assert.ok(first.includes('j7')); assert.equal(r.locked.count, 6); assert.equal(plan.left(), 0);
-  assert.deepEqual(ids(await search()), first); assert.deepEqual(JSON.parse((await api('GET', 'state')).text).plan, { premium: false, daily: 3, left: 0 });
+  assert.deepEqual(ids(await search()), first); const p = JSON.parse((await api('GET', 'state')).text).plan; assert.deepEqual([p.premium, p.daily, p.left, p.emails, p.jobs], [false, 3, 0, { limit: 3, left: 3 }, null]);
 });
 test('hidden jobs never reach the browser', async () => {
   const r = await search(), hidden = all('SELECT id, company FROM jobs').filter(j => !first.includes(j.id));

@@ -30,7 +30,7 @@ async function call(fn, args) {
 }
 
 // Tables that must last. Jobs from company boards are fetched again for free, so only bought ones are kept.
-const TABLES = { kv: "k != 'lastSync'", people: '1', research: '1', outreach: '1', resumes: '1', saved: '1', analyses: '1', users: '1', identities: '1', sessions: '1', usage: '1', alerts: '1', unlocked: '1', jobs: "source IN ('theirstack','web')" };
+const TABLES = { kv: "k != 'lastSync'", people: '1', research: '1', outreach: '1', resumes: '1', saved: '1', analyses: '1', users: '1', identities: '1', sessions: '1', usage: '1', alerts: '1', unlocked: '1', monthly: '1', jobs: "source IN ('theirstack','web')" };
 const shape = {};
 let ready = false;
 /** Triggers note every changed row, so no other code has to remember to save. */

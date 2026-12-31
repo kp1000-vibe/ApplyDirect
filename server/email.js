@@ -39,7 +39,7 @@ export function sameCompany(a, b) {
 }
 const atDomain = (email, company) => { const core = email.split('@')[1].split('.').slice(0, -1).join(' '), c = plain(company).replace(/ /g, ''); return core.split(' ').some(p => p.length > 1 && (p === c || c.length > 3 && p.includes(c) || p.length > 3 && c.startsWith(p))); };
 
-const keyFor = p => `email:${norm(p.linkedinUrl ? new URL(p.linkedinUrl).pathname : p.name)}|${norm(p.company)}`, DAY = 864e5;
+export const keyFor = p => `email:${norm(p.linkedinUrl ? new URL(p.linkedinUrl).pathname : p.name)}|${norm(p.company)}`, DAY = 864e5;
 /** An answer already paid for. Addresses are kept 180 days and "not found" for 7, because people change jobs. */
 export function saved(p) { const v = kv(keyFor(p), null); return v && Date.now() - Date.parse(v.at) < (v.email ? 180 : 7) * DAY ? v : null; }
 

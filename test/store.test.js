@@ -14,8 +14,8 @@ if (process.argv[2] === 'copy') {
   const store = await import('../server/store.js'), { run, now } = await import('../server/db.js'), J = await import('../server/jobs.js');
   store.setFetch((url, o) => fetch(process.env.PG_AT + new URL(url).pathname, o)); run('DELETE FROM boards');
   for (let i = 1; i <= 9; i++) run("INSERT INTO jobs VALUES(?,'lever:t','lever',?,'t',?,'Product Management','Mid','Austin, TX',NULL,'Full-time',NULL,?,?,'x','verified',?)", `j${i}`, `Co ${i}`, `Product Manager ${i}`, now(), `https://jobs.lever.co/t/${i}`, now());
-  const auth = await import('../server/auth.js'), { handle } = await import('../server/index.js');
-  const s = http.createServer((q, r) => { if (q.url !== '/spend') return handle(q, r); (async () => { await store.pull(); run("INSERT INTO usage VALUES('u','d','jobs',1) ON CONFLICT(user_id,day,kind) DO UPDATE SET n=n+1"); await store.push(); r.end('ok'); })(); });
+  const auth = await import('../server/auth.js'), { handle } = await import('../server/index.js'), plan = await import('../server/plan.js');
+  const s = http.createServer((q, r) => { if (q.url.startsWith('/take/')) return void store.alone('month:local', () => plan.take('email', [q.url.slice(6)])).then(x => r.end(JSON.stringify(x)), e => { r.statusCode = 500; r.end(e.message); }); if (q.url !== '/spend') return handle(q, r); (async () => { await store.pull(); run("INSERT INTO usage VALUES('u','d','jobs',1) ON CONFLICT(user_id,day,kind) DO UPDATE SET n=n+1"); await store.push(); r.end('ok'); })(); });
   s.listen(0, '127.0.0.1', () => process.send(s.address().port));
 } else {
   const pg = new PGlite(); await pg.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;'); await pg.exec(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
@@ -55,6 +55,11 @@ if (process.argv[2] === 'copy') {
   test('two copies searching at once still unlock only 3 jobs a day', async () => {
     await pg.query("UPDATE public.app_rows SET data=NULL, rev=nextval('public.app_rev') WHERE tbl='unlocked'");
     await Promise.all([find(a), find(b), find(a), find(b)]); assert.equal((await rows('unlocked')).length, 3);
+  });
+  test('two copies at once still allow only 3 work emails a month', async () => {
+    const all6 = await Promise.all(Array.from({ length: 6 }, (_, i) => (i % 2 ? a : b).api('GET', `/take/p${i}`)));
+    assert.equal(all6.flatMap(x => x.ok).length, 3); assert.equal((await rows('monthly')).length, 3);
+    for (const c of [a, b]) assert.equal((await c.api('GET', '/api/state')).plan.emails.left, 0);
   });
   test('daily counts from two copies add up', async () => {
     await Promise.all(Array.from({ length: 10 }, (_, i) => (i % 2 ? a : b).api('GET', '/spend')));

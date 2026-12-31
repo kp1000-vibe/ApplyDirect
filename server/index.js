@@ -102,7 +102,7 @@ const MANAGES = ['confirmed_hiring_manager', 'likely_decision_maker'];
 const isRecruiter = x => x.relationship === 'recruiter' || x.relationship === 'job_poster' && /recruit|talent|sourc(er|ing)|staffing/i.test(x.title ?? '');
 const bulks = new Map(), idle = () => ({ running: false, done: 0, total: 0, named: 0, recruiters: 0, confirmed: 0, error: null, stop: false });
 const bulkOf = () => bulks.get(uid()) ?? bulks.set(uid(), idle()).get(uid());
-async function runBulk(ids, quick) {
+async function runBulk(ids, quick, fresh = []) {
   const bulk = bulkOf();
   Object.assign(bulk, { running: true, done: 0, total: ids.length, named: 0, recruiters: 0, confirmed: 0, error: null, stop: false });
   try {
@@ -113,7 +113,7 @@ async function runBulk(ids, quick) {
       catch (e) { bulk.error = ai.explain(e).message; bulk.stop = true; return; }
       bulk.done++;
     });
-  } finally { await store.push().catch(() => {}); bulk.running = false; }
+  } finally { plan.giveBack('job', fresh.filter(id => !researched(id))); await store.push().catch(() => {}); bulk.running = false; }
 }
 // A staffing firm hides the real employer, so its listings cannot lead to a hiring manager.
 const isAgency = j => kv('agencies', []).includes(j.company.toLowerCase()) || /staffing|recruit(ing|ment|ers)|talent (partners|solutions|group)|cybercoders|robert half|jobot|\bmotion recruitment\b|programmers\.io/i.test(j.company);
@@ -248,7 +248,7 @@ const routes = {
     alerts.save({ every: b.every, role, place }, forAlerts.match); return { alert: alerts.current() };
   },
   'GET /api/state': async () => ({
-    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), emails: email.connected(), hosted: hosted(), lasting: !hosted() || store.on(), plan: plan.premium() ? { premium: true } : { premium: false, daily: plan.DAILY, left: plan.left() }, alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
+    profile: profile(), resumeName: kv(mine('resume'))?.name ?? null, weights: weights(), ai: { ...(await ai.aiStatus()), model: ai.MODEL }, theirstack: { ...await TS.status(), perSearch: TS.PER_IMPORT }, serper: serper.connected(), emails: email.connected(), hosted: hosted(), lasting: !hosted() || store.on(), plan: plan.status(), alert: alerts.current(), sync: J.sync, bulk: bulkOf(), lastSync: J.lastSync(),
     boards: all('SELECT id,source,company,fetched_at,error,jobs,custom FROM boards ORDER BY company'), levels: LEVELS, families: FAMILY_NAMES, locations: LOCATIONS, factorLabels: FACTOR_LABEL, defaults: DEFAULT_WEIGHTS,
     counts: { jobs: get("SELECT count(*) n FROM jobs WHERE status!='closed' AND (posted_at IS NULL OR posted_at>=?)", J.oldest()).n, saved: get('SELECT count(*) n FROM saved WHERE user_id=?', uid()).n, people: get('SELECT count(*) n FROM people').n },
   }),
@@ -282,7 +282,7 @@ const routes = {
   'GET /api/matches': async () => listing(await myMatches()),
   'GET /api/job': async (_, url) => {
     const j = await J.withDetail(must(url.searchParams.get('id')), true), p = profile();
-    return { job: j, qualifications: qualifications(j.description ?? ''), reporting: reportingLine(j.description ?? ''), fit: p ? fitFor(p, j) : null, people: peopleFor(j), emails: Object.fromEntries(peopleFor(j).map(p => [p.id, email.saved({ ...p, company: j.company })]).filter(x => x[1])), research: get('SELECT * FROM research WHERE job_id=?', j.id) ?? null, links: searchLinks(j), saved: get('SELECT * FROM saved WHERE user_id=? AND job_id=?', uid(), j.id) ?? null, outreach: all('SELECT * FROM outreach WHERE user_id=? AND job_id=? ORDER BY id DESC', uid(), j.id).map(o => ({ id: o.id, personId: o.person_id, at: o.at, ...JSON.parse(o.data) })) };
+    return { job: j, qualifications: qualifications(j.description ?? ''), reporting: reportingLine(j.description ?? ''), fit: p ? fitFor(p, j) : null, people: peopleFor(j), emails: Object.fromEntries(peopleFor(j).map(p => { const who = { ...p, company: j.company }, x = email.saved(who); return [p.id, x?.email && !plan.has('email', email.keyFor(who)) ? null : x]; }).filter(x => x[1])), research: get('SELECT * FROM research WHERE job_id=?', j.id) ?? null, links: searchLinks(j), saved: get('SELECT * FROM saved WHERE user_id=? AND job_id=?', uid(), j.id) ?? null, outreach: all('SELECT * FROM outreach WHERE user_id=? AND job_id=? ORDER BY id DESC', uid(), j.id).map(o => ({ id: o.id, personId: o.person_id, at: o.at, ...JSON.parse(o.data) })) };
   },
   'POST /api/job/analyze': async b => {
     const j = await J.withDetail(must(b.id)), p = profile(); if (!p) throw bad('Add your resume first.', 409);
@@ -301,9 +301,11 @@ const routes = {
     if (!(await ai.aiStatus()).ok) throw bad('Connect the Claude API to use this. See Settings.', 409);
     if (bulkOf().running) throw bad('Research is already running.', 409);
     const ids = arr(b.ids, 20).filter(id => J.job(id) && plan.canSee(id) && (!researched(id) || serper.connected() && !triedRecruiter(id)));
-    if (ids.length) auth.spend('managers', ids.length);
-    if (ids.length) waitUntil(runBulk(ids, !!b.quick).catch(console.error));
-    return { started: ids.length };
+    if (!ids.length) return { started: 0 };
+    const { ok, fresh } = await store.alone(`month:${uid()}`, () => plan.take('job', ids)); if (!ok.length) throw bad(plan.usedUp('job'), 402);
+    try { auth.spend('managers', ok.length); } catch (e) { plan.giveBack('job', fresh); throw e; }
+    waitUntil(runBulk(ok, !!b.quick, fresh).catch(console.error));
+    return { started: ok.length };
   },
   'POST /api/people/stop': async () => { bulkOf().stop = true; return {}; },
   'POST /api/person': async b => {
@@ -340,8 +342,11 @@ const routes = {
     const p = profile(); if (!p) throw bad('Add your resume first, so messages can use your real experience.', 409);
     const j = await J.withDetail(must(b.jobId)), person = b.personId ? contactById(j, +b.personId) : null;
     if (person) person.alsoPosted = [whoFor(j, j.description).manager].some(m => m?.id === person.id && m.alsoPosted);
-    if (b.ai) auth.spend('emails');
-    const d = b.ai ? { ...await ai.aiOutreach(p, j, person, achievementsFor(p, j, 5)), by: 'ai' } : templateOutreach(p, j, person);
+    let d;
+    if (b.ai) {
+      const { ok, fresh } = await store.alone(`month:${uid()}`, () => plan.take('job', [j.id])); if (!ok.length) throw bad(plan.usedUp('job'), 402);
+      try { auth.spend('emails'); d = { ...await ai.aiOutreach(p, j, person, achievementsFor(p, j, 5)), by: 'ai' }; } catch (e) { plan.giveBack('job', fresh); throw e; }
+    } else d = templateOutreach(p, j, person);
     run('DELETE FROM outreach WHERE user_id=? AND job_id=? AND person_id IS ?', uid(), j.id, person?.id ?? null);
     const r = run('INSERT INTO outreach(id,user_id,job_id,person_id,data,at) VALUES(?,?,?,?,?,?)', newId(), uid(), j.id, person?.id ?? null, JSON.stringify({ ...d, to: person?.name ?? null }), now());
     return { outreach: { id: Number(r.lastInsertRowid), personId: person?.id ?? null, to: person?.name ?? null, ...d } };
@@ -350,9 +355,17 @@ const routes = {
   'POST /api/people/email': async b => {
     if (!email.connected()) throw bad('Work email lookup is not set up.', 409);
     const j = must(b.jobId), x = contactById(j, +b.personId); if (!x) throw bad('That person is no longer listed for this job.', 404);
-    const p = { name: x.name, linkedinUrl: x.linkedinUrl, company: j.company }, had = email.saved(p); if (had) return had;
-    auth.spend('addresses');
-    try { return await email.find(p); } catch (e) { auth.spend('addresses', -1); throw e; }
+    const p = { name: x.name, linkedinUrl: x.linkedinUrl, company: j.company }, key = email.keyFor(p), had = email.saved(p);
+    if (had && !had.email) return { ...had, plan: plan.status() };
+    // An address someone else paid for still counts for this person. One that is not found never counts.
+    const { ok, fresh } = await store.alone(`month:${uid()}`, () => plan.take('email', [key])); if (!ok.length) throw bad(plan.usedUp('email'), 402);
+    let r = had;
+    if (!r) try {
+      auth.spend('addresses');
+      try { r = await email.find(p); } catch (e) { auth.spend('addresses', -1); throw e; }
+    } catch (e) { plan.giveBack('email', fresh); throw e; }
+    if (!r.email) plan.giveBack('email', fresh);
+    return { ...r, plan: plan.status() };
   },
   'PUT /api/outreach': async b => {
     const o = get('SELECT * FROM outreach WHERE id=? AND user_id=?', +b.id, uid()); if (!o) throw bad('That draft no longer exists.', 404);

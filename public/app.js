@@ -104,7 +104,7 @@ const lacking = () => found.results.filter(j => j.recent && !j.who.contract && !
 function managersBar() {
   const b = S.bulk, n = found ? lacking().length : 0;
   if (b.running) return busy(`Looking for hiring managers${S.serper ? ' and recruiters' : ''}: ${b.done} of ${b.total} done`);
-  return h`${b.error ? h`<p class="bad small">The lookup stopped: ${b.error}</p>` : ''}${n && S.ai.ok ? h`<div class="row"><button data-act="managers">Find hiring managers${S.serper ? ' and recruiters' : ''}</button><span class="mute small">Looks up the ${n === 1 ? 'next recent job' : `next ${n} recent jobs`} ${S.serper ? 'with Google results and Claude, usually under 1 cent' : 'with Claude, about $0.05 to $0.20'} each.</span></div>` : ''}`;
+  return h`${b.error ? h`<p class="bad small">The lookup stopped: ${b.error}</p>` : ''}${n && S.ai.ok && S.plan.jobs?.left === 0 ? h`<p class="mute small">You have used this month's ${S.plan.jobs.limit} jobs with lookups and drafts. More on ${S.plan.resets}.</p>` : n && S.ai.ok ? h`<div class="row"><button data-act="managers">Find hiring managers${S.serper ? ' and recruiters' : ''}</button><span class="mute small">Looks up the ${n === 1 ? 'next recent job' : `next ${n} recent jobs`} ${S.serper ? 'with Google results and Claude, usually under 1 cent' : 'with Claude, about $0.05 to $0.20'} each.${S.plan.jobs ? ` ${S.plan.jobs.left} of ${S.plan.jobs.limit} jobs left this month.` : ''}</span></div>` : ''}`;
 }
 /** Follows a running lookup, then reloads the list from what is stored. */
 async function follow() {
@@ -134,7 +134,7 @@ const groups = list => [['Public companies and VC-funded startups', j => j.liste
 /** What the free plan leaves out. Only numbers reach the page, never the hidden jobs. */
 function premiumCard() {
   const { count, strong, good } = found.locked, left = S.plan.left ?? 0, best = [strong && `${strong} graded A`, good && `${good} graded B`].filter(Boolean).join(' and ');
-  return h`<section class="premium"><h3>${plural(count, 'more matching job')} with Premium</h3>${best ? h`<p>That includes ${best}.</p>` : ''}<p class="small">The free plan unlocks ${S.plan.daily} new jobs a day, and they stay unlocked. ${left ? `You have ${left} left today.` : `You have today's ${S.plan.daily}. More unlock tomorrow.`}</p><p class="small"><b>Premium is coming soon.</b></p></section>`;
+  return h`<section class="premium"><h3>${plural(count, 'more matching job')} with Premium</h3>${best ? h`<p>That includes ${best}.</p>` : ''}<p class="small">The free plan unlocks ${S.plan.daily} new jobs a day, and they stay unlocked. ${left ? `You have ${left} left today.` : `You have today's ${S.plan.daily}. More unlock tomorrow.`}</p><p class="small">Premium will include ${S.plan.offer.job} jobs a month with the hiring manager, recruiter and email drafts${S.emails ? `, and ${S.plan.offer.email} verified work emails instead of ${S.plan.emails.limit}` : ''}. <b>Coming soon.</b></p></section>`;
 }
 function draw(note = '') {
   document.body.classList.add('found');
@@ -183,7 +183,8 @@ async function openMail(b) {
 /** The verified work email, or a button to look for one. */
 const address = (c, x) => !c || !S.emails && !x ? '' : x?.email ? h`<div class="row"><b>Work email:</b><a href="mailto:${x.email}">${x.email}</a><span class="mute small">verified</span><button data-act="copyaddress" data-email="${x.email}">Copy address</button></div>${x.note ? h`<p class="bad small">${x.note}</p>` : ''}`
   : x ? h`<p class="small"><b>Work email:</b> no verified address was found. ${x.note ?? ''}${c.linkedinUrl ? ' Try a LinkedIn message instead.' : ''}</p>`
-  : h`<div class="row"><button data-act="address" data-id="${c.id}">Find work email</button><span class="mute small">About 2 cents, only if a verified address is found.</span></div>`;
+  : S.plan.emails.left ? h`<div class="row"><button data-act="address" data-id="${c.id}">Find work email</button><span class="mute small">${S.plan.emails.left} of ${S.plan.emails.limit} left this month. Only a verified address counts.</span></div>`
+  : h`<p class="small"><b>Work email:</b> you have used this month's ${S.plan.emails.limit}. More on ${S.plan.resets}.${S.plan.premium ? '' : ` Premium will include ${S.plan.offer.email} a month.`}</p>`;
 /** Shows the saved draft for one person, or writes it. Each person keeps their own draft. */
 async function writeTo(j, c, el) {
   const to = c?.name ?? 'the hiring team', box = $('.draft', el), choices = [...el.querySelectorAll('[data-to]')];
@@ -265,7 +266,7 @@ const acts = {
   async address(b) {
     const j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)[1], box = b.closest('.address');
     box.innerHTML = put(busy(`Looking for ${c.name.split(' ')[0]}'s work email`));
-    try { box.innerHTML = put(address(c, await api('POST', 'people/email', { jobId: j.id, personId: c.id }))); }
+    try { const x = await api('POST', 'people/email', { jobId: j.id, personId: c.id }); S.plan = x.plan; box.innerHTML = put(address(c, x)); }
     catch (e) { box.innerHTML = put(h`<p class="bad small">${e.message}</p>${address(c)}`); }
   },
   async copyaddress(b) { await navigator.clipboard.writeText(b.dataset.email); toast('Address copied'); },

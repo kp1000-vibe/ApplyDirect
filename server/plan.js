@@ -3,6 +3,9 @@ import { uid } from './auth.js';
 import { all, get, now, run, tx } from './db.js';
 
 export const DAILY = 3;
+/** What each plan includes a month. A job counts once, at its first lookup or Claude draft. Free jobs are limited by the day instead. */
+export const MONTHLY = { free: { email: 3 }, premium: { email: 100, job: 150 } };
+run('CREATE TABLE IF NOT EXISTS monthly(user_id TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, month TEXT NOT NULL, PRIMARY KEY(user_id, kind, item))');
 run('CREATE TABLE IF NOT EXISTS unlocked(user_id TEXT NOT NULL, job_id TEXT NOT NULL, day TEXT NOT NULL, main INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(user_id, job_id))');
 const emails = () => (process.env.PREMIUM_EMAILS ?? '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
 /** PREMIUM=1 opens this whole copy of the app. PREMIUM_EMAILS opens it for signed-in people with those verified addresses. */
@@ -13,6 +16,27 @@ export function premium() {
 /** A new day starts at midnight in New York. */
 const today = () => new Date(now()).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 export const left = () => premium() ? Infinity : Math.max(0, DAILY - get('SELECT count(*) n FROM unlocked WHERE user_id=? AND day=? AND main=1', uid(), today()).n);
+const month = () => today().slice(0, 7);
+const limit = kind => MONTHLY[premium() ? 'premium' : 'free'][kind] ?? Infinity;
+const monthLeft = kind => Math.max(0, limit(kind) - get('SELECT count(*) n FROM monthly WHERE user_id=? AND kind=? AND month=?', uid(), kind, month()).n);
+/** True when this person already has the item. It stays theirs and is not counted again. */
+export const has = (kind, item) => !!get('SELECT 1 x FROM monthly WHERE user_id=? AND kind=? AND item=?', uid(), kind, item);
+const resets = () => { const [y, m] = month().split('-').map(Number); return new Date(Date.UTC(y, m, 1)).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }); };
+/** Reserves places for the items not counted before, as far as the month allows. Returns the items that may go ahead and the ones newly counted. */
+export function take(kind, items) {
+  if (limit(kind) === Infinity) return { ok: items, fresh: [] };
+  return tx(() => {
+    let n = monthLeft(kind); const fresh = [], ok = items.filter(i => { if (has(kind, i)) return true; if (n <= 0) return false; n--; fresh.push(i); run('INSERT INTO monthly VALUES(?,?,?,?)', uid(), kind, i, month()); return true; });
+    return { ok, fresh };
+  });
+}
+/** Gives a place back when nothing was delivered. */
+export const giveBack = (kind, items) => { for (const i of items) run('DELETE FROM monthly WHERE user_id=? AND kind=? AND item=?', uid(), kind, i); };
+export const usedUp = kind => `You have used this month's ${limit(kind)} ${kind === 'email' ? 'work emails' : 'jobs with lookups and drafts'}. More on ${resets()}.`;
+export function status() {
+  const p = premium(), of = kind => limit(kind) === Infinity ? null : { limit: limit(kind), left: monthLeft(kind) };
+  return { premium: p, ...(!p && { daily: DAILY, left: left() }), emails: of('email'), jobs: of('job'), resets: resets(), offer: MONTHLY.premium };
+}
 const ids = j => [j.id, ...(j.also ?? []).map(x => x.id)];
 export const canSee = id => premium() || !!get('SELECT 1 x FROM unlocked WHERE user_id=? AND job_id=?', uid(), id);
 /** Keeps the jobs this person may see. Unless "hold" is set, today's remaining places go to the first new ones, so pass the best first. */
