@@ -202,6 +202,19 @@ const address = (c, x) => !S.emails && !x ? '' : x?.email ? h`<a href="mailto:${
   : x ? h`<span class="mute">No verified work email found.</span>`
   : S.plan.emails.left ? h`<button class="find" data-act="address" data-id="${c.id}">Find email (${S.plan.emails.left} left)</button>`
   : h`<span class="mute">You have used this month's ${S.plan.emails.limit} emails. More on ${S.plan.resets}.</span>`;
+/** Looks up one person's work email and shows it beside their name. */
+async function findEmail(j, c) {
+  const spots = () => [...document.querySelectorAll('.job .address')].map(el => { const o = found.results.find(x => x.id === el.closest('.job').dataset.id); return [el, o, recipients(o).find(([, p]) => String(p.id) === el.dataset.id)?.[1]]; }).filter(x => x[2]);
+  const here = () => spots().filter(([, o, p]) => o === j && p.id === c.id).map(x => x[0]);
+  for (const el of here()) el.innerHTML = put(h`<span class="mute">Looking for ${c.name.split(' ')[0]}'s work email…</span>`);
+  try {
+    const { plan, ...x } = await api('POST', 'people/email', { jobId: j.id, personId: c.id }); S.plan = plan;
+    // The same person can be named on several jobs at the company.
+    for (const o of found.results) if (o.company === j.company) for (const [, p] of recipients(o)) if (p.name === c.name && p.linkedinUrl === c.linkedinUrl) o.who.emails[p.id] = x;
+    j.who.emails[c.id] = x; for (const el of document.querySelectorAll('.finds')) if (el.dataset.id === String(c.id)) el.remove();
+  } catch (e) { for (const el of here()) el.innerHTML = put(h`<span class="bad">${e.message}</span> ${address(c)}`); throw e; }
+  for (const [el, o, p] of spots()) if ($('.find', el) || o.who.emails[p.id]) el.innerHTML = put(address(p, o.who.emails[p.id]));
+}
 /** Web mail pages that open with a message filled in. The person sends it themselves. */
 const MAIL = {
   gmail: ['Gmail', (t, s, b) => `https://mail.google.com/mail/?view=cm&fs=1&to=${t}&su=${s}&body=${b}`],
@@ -225,7 +238,7 @@ async function writeTo(j, c, el) {
     box.innerHTML = put(h`<p><b>Suggested approach:</b> ${advice(c)}${lead ? ` Lead with this result: ${lead}` : ''}</p>${note ? h`<p class="small mute">${note}</p>` : ''}
       <label>Subject<input data-k="emailSubject" data-draft="${o.id}" value="${o.emailSubject}"></label>
       <label>Email to ${to}<textarea data-k="emailBody" data-draft="${o.id}">${o.emailBody}</textarea></label>
-      <div class="row"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<button class="${k === 'gmail' ? 'pri' : ''}" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}">${name}</button>`)}</div>
+      <div class="row"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<button class="${k === 'gmail' ? 'pri' : ''}" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}">${name}</button>`)}${c && S.emails && !j.who.emails[c.id] && S.plan.emails.left ? h`<span class="mute small finds" data-id="${c.id}">Finds ${c.name.split(' ')[0]}'s email and fills it in.</span>` : ''}</div>
       <div class="row"><button data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it.</span></div>`);
   } catch (e) { box.innerHTML = put(h`<p class="bad">${e.message}</p>`); }
   for (const x of choices) x.removeAttribute('aria-disabled');
@@ -286,24 +299,17 @@ const acts = {
   again: () => search('local'),
   async managers(b) { b.disabled = true; try { await api('POST', 'people/bulk', { ids: lacking().map(j => j.id), quick: true }); await refresh(); $('#managers').innerHTML = put(managersBar()); follow(); } catch (e) { b.disabled = false; throw e; } },
   mail: openMail,
-  async address(b) {
-    const j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)[1], box = b.closest('.address');
-    box.innerHTML = put(h`<span class="mute">Looking for ${c.name.split(' ')[0]}'s work email…</span>`);
-    try {
-      const { plan, ...x } = await api('POST', 'people/email', { jobId: j.id, personId: c.id }); S.plan = plan;
-      // The same person can be named on several jobs at the company.
-      for (const o of found.results) if (o.company === j.company) for (const [, p] of recipients(o)) if (p.name === c.name && p.linkedinUrl === c.linkedinUrl) o.who.emails[p.id] = x;
-    } catch (e) { box.innerHTML = put(h`<span class="bad">${e.message}</span> ${address(c)}`); return; }
-    for (const el of document.querySelectorAll('.job .address')) {
-      const o = found.results.find(x => x.id === el.closest('.job').dataset.id), p = recipients(o).find(([, p]) => String(p.id) === el.dataset.id)?.[1];
-      if (p && (el === box || $('.find', el) || o.who.emails[p.id])) el.innerHTML = put(address(p, o.who.emails[p.id]));
-    }
-  },
-  openin(b) {
-    const m = b.closest('.mail'), j = found.results.find(x => x.id === b.closest('.job').dataset.id), [name, link] = MAIL[b.dataset.in], to = j.who.emails[b.dataset.id]?.email ?? '', where = b.dataset.in === 'app' ? 'your email app' : name;
-    const subject = $('[data-k=emailSubject]', m).value, body = $('[data-k=emailBody]', m).value, url = link(encodeURIComponent(to), encodeURIComponent(subject), encodeURIComponent(body.replace(/\r?\n/g, '\r\n')));
-    const a = document.createElement('a'); a.href = url; if (b.dataset.in !== 'app') { a.target = '_blank'; a.rel = 'noopener noreferrer'; } a.click();
-    toast(to ? `Opening ${where}. Check the email, then send it.` : `Opening ${where}. Add the address yourself, or click Find email beside the name first.`);
+  address(b) { const j = found.results.find(x => x.id === b.closest('.job').dataset.id); return findEmail(j, recipients(j).find(([, p]) => String(p.id) === b.dataset.id)[1]); },
+  async openin(b) {
+    const m = b.closest('.mail'), j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)?.[1], [name, link] = MAIL[b.dataset.in], app = b.dataset.in === 'app', where = app ? 'your email app' : name;
+    const known = () => c && j.who.emails[c.id], look = c && S.emails && !known() && S.plan.emails.left > 0;
+    // The tab opens during the click, because browsers block tabs opened after waiting.
+    const tab = app ? null : window.open('', '_blank'); if (tab) { tab.opener = null; tab.document.title = `Opening ${name}`; if (look) tab.document.body.textContent = `Finding ${c.name}'s work email. ${name} opens next.`; }
+    let why = '';
+    if (look) { for (const x of m.querySelectorAll('[data-act=openin]')) x.disabled = true; try { await findEmail(j, c); } catch (e) { why = e.message; } finally { for (const x of m.querySelectorAll('[data-act=openin]')) x.disabled = false; } }
+    const to = known()?.email ?? '', url = link(encodeURIComponent(to), encodeURIComponent($('[data-k=emailSubject]', m).value), encodeURIComponent($('[data-k=emailBody]', m).value.replace(/\r?\n/g, '\r\n')));
+    if (app) location.href = url; else if (tab) tab.location.replace(url); else return toast(`Your browser blocked the ${name} tab. Allow pop-ups for this page and try again.`);
+    toast(to ? `Opening ${where}. Check the email, then send it.` : `Opening ${where} without an address. ${why || (!c ? 'Nobody is named on this job.' : known() ? 'No verified work email was found.' : S.emails ? "This month's emails are used up." : 'Email lookup is not connected.')}`);
   },
   async copyaddress(b) { await navigator.clipboard.writeText(b.dataset.email); toast('Address copied'); },
   to(b) {
