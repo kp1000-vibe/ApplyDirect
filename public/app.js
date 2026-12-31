@@ -23,6 +23,9 @@ async function api(method, url, body) {
 }
 let tt; const toast = m => { $('#toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 5000); };
 const busy = m => h`<p class="busy" role="status">${m}</p>`;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** The logo keeps jumping the queue while a search runs. */
+const searching = m => h`<div class="searching" role="status"><svg class="mark" viewBox="0 0 70 58" aria-hidden="true"><path class="leap" pathLength="100" d="M9 48C9 8 54 4 54 44"/><path class="tip" d="M44 36 54 47 64 36"/><circle class="q" cx="24" cy="48" r="5"/><circle class="q" cx="37" cy="48" r="5"/></svg><p>${m}</p></div>`;
 const day = d => { if (!d) return 'date not stated'; const n = Math.floor((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'posted today' : n === 1 ? 'posted yesterday' : `posted ${n} days ago`; };
 const pay = c => { if (!c) return null; const f = n => new Intl.NumberFormat('en-US', { style: 'currency', currency: c.currency || 'USD', maximumFractionDigits: 0 }).format(n); return c.min === c.max ? f(c.min) : `${f(c.min)} to ${f(c.max)}`; };
 const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
@@ -58,12 +61,22 @@ function addPlace(text) {
   places = all; $('#c-place').value = ''; drawPlaces(); return true;
 }
 function drawForm() {
-  $('#search').innerHTML = put(h`<label>Role${combo('role', last?.role ?? S.profile?.prefs.titles[0] ?? '', ROLES, 'Type or pick a role', true)}</label><label for="c-place">Location${combo('place', '', null, '')}</label><div id="places"></div><button class="pri">Search jobs</button>`);
-  places = splitPlaces(last?.place); drawPlaces();
+  $('#search').innerHTML = put(h`<label>Role${combo('role', last?.role ?? S.profile?.prefs.titles[0] ?? '', ROLES, 'Type or pick a role', true)}</label><label for="c-place">Location${combo('place', '', null, '')}</label><div id="places"></div><button class="send" aria-label="Search jobs" title="Search jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow-up" d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/><circle class="dot" cx="12" cy="12" r="5"/></svg></button>`);
+  places = splitPlaces(last?.place); drawPlaces(); typeExamples($('#c-role'));
+}
+/** Types example roles into the empty role box, as its placeholder only, until someone uses it. */
+async function typeExamples(i) {
+  const still = i.placeholder, wait = ms => new Promise(r => setTimeout(r, ms)), idle = () => i.isConnected && !i.value && document.activeElement !== i;
+  for (let n = 0; !calm.matches && idle(); n++) {
+    const word = ['Head of Product', 'Staff Software Engineer', 'Data Scientist', 'Product Designer'][n % 4];
+    for (let k = 1; k <= word.length && idle(); k++) { i.placeholder = word.slice(0, k); await wait(55); }
+    for (let k = 0; k < 18 && idle(); k++) await wait(100);
+  }
+  i.placeholder = still;
 }
 function drawTop() {
   $('#account').innerHTML = me ? put(h`<span title="${me.email ?? ''}">${me.name}</span><button class="plain" data-act="signout">Sign out</button>`) : '';
-  $('#resume').innerHTML = put(S.resumeName ? h`<span title="${S.resumeName}">${S.resumeName}</span><button class="plain" data-act="cv">Build ATS resume</button><button class="plain" data-act="resume">Replace</button><button class="plain" data-act="forget">Remove</button>` : h`<button class="add" data-act="resume">Add your resume</button>`);
+  $('#resume').innerHTML = put(S.resumeName ? h`<span title="${S.resumeName}">${S.resumeName}</span><button class="plain" data-act="cv">Build ATS resume</button><button class="plain" data-act="resume">Replace</button><button class="plain" data-act="forget">Remove</button>` : h`<button class="add" data-act="resume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.2 8.2a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.1a1.6 1.6 0 0 1-2.3-2.3l7.6-7.5"/></svg>Add your resume</button><span class="mute small dropnote">or drop a PDF or Word file here</span>`);
   $('#hint').textContent = (!S.lasting ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies or VC-funded startups are already saved.` : S.plan.left === 0 ? `You have today's ${S.plan.daily} new jobs. More unlock tomorrow.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
 }
 const refresh = async () => { S = await api('GET', 'state'); drawTop(); };
@@ -92,7 +105,7 @@ function people({ who: w, company }) {
 function row(j) {
   const f = j.fit, why = f?.good.filter(g => g.label !== 'Results to lead with').slice(0, 2) ?? [];
   return h`<article class="job ${f ? '' : 'plainrow'}" data-id="${j.id}">
-    ${f ? h`<div class="grade ${f.grade}" role="img" aria-label="Grade ${f.grade}, ${f.score} out of 100" title="${f.score} out of 100">${f.grade}</div>` : ''}
+    ${f ? h`<div class="grade ${f.grade}" role="img" aria-label="Grade ${f.grade}, ${f.score} out of 100" title="${f.score} out of 100"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27"/><circle class="arc" cx="30" cy="30" r="27" pathLength="100" stroke-dasharray="${f.score} 100"/></svg>${f.grade}</div>` : ''}
     <div class="info"><h3>${j.title}${mine() && isNew(j) ? h` <span class="new">New</span>` : ''}</h3><p>${j.company}, ${j.location}</p>
       <p class="mute small">${[j.startup && 'VC-funded startup', j.who.contract && 'Contract', pay(j.comp), day(j.posted_at), j.status === 'verified' ? 'open on the company site' : 'check that it is still open'].filter(Boolean).join(' · ')}</p>
       ${why.length || f?.gap ? h`<div class="why small">${why.map(g => h`<p><b>${g.label}:</b> ${g.text}</p>`)}${f.gap ? h`<p class="mute"><b>Gap:</b> ${f.gap.label.toLowerCase()} (${f.gap.text})</p>` : ''}</div>` : ''}
@@ -151,21 +164,26 @@ function draw(note = '') {
 /** mode: 'local' never spends credits, 'auto' spends them only when few jobs are known, 'more' always does. */
 async function search(mode) {
   const v = ++turn, q = { titles: [last.role], places: splitPlaces(last.place), everything: true, recentOnly: true };
-  document.body.classList.add('found'); main.innerHTML = put(busy('Searching open jobs'));
+  const form = $('#search'), open = () => { document.body.classList.add('found'); main.innerHTML = put(searching('Searching open jobs')); };
+  form.classList.add('going');
+  // The search box glides to the top the first time; after that it is already there.
+  if (document.startViewTransition && !calm.matches && !document.hidden && !document.body.classList.contains('found')) { const t = document.startViewTransition(open); t.ready.catch(() => {}); t.finished.catch(() => {}); await t.updateCallbackDone.catch(open); } else open();
+  if (v !== turn) return;
   let note = '';
   try {
     const buy = canBuy() && mode !== 'local';
     let r = await api('POST', 'search', { ...q, ...(buy && { hold: mode === 'more' ? 1e9 : enough() }) });
     if (v !== turn) return;
     if (buy && (mode === 'more' || r.known.first < enough())) {
-      main.innerHTML = put(busy('Finding jobs that name who posted them'));
+      main.innerHTML = put(searching('Finding jobs that name who posted them'));
       try { r = await api('POST', 'theirstack', { ...q, listedOnly: mode === 'auto' && r.known.named >= enough() }); const i = r.imported; note = i.returned ? `Added ${plural(i.shown, 'job')} and used ${plural(i.returned, 'credit')}.${i.problem ? ` The search stopped early: ${i.problem}` : ''}` : 'TheirStack had no new jobs for this search.'; }
       catch (e) { note = `No new jobs were added. ${e.message}`; if (r.locked) r = await api('POST', 'search', q); }
     }
     await refresh();
     if (v !== turn) return;
-    found = r; draw(note);
+    found = r; draw(note); main.classList.add('fresh'); setTimeout(() => main.classList.remove('fresh'), 1400);
   } catch (e) { if (v === turn) main.innerHTML = put(h`<div class="empty"><h2>The search did not finish</h2><p class="bad">${e.message}</p><button data-act="again">Try again</button></div>`); }
+  finally { if (v === turn) form.classList.remove('going'); }
 }
 
 // The email draft
@@ -290,6 +308,15 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'file') { upload(t.files[0]); t.value = ''; }
   if (t.dataset.draft) api('PUT', 'outreach', { id: t.dataset.draft, [t.dataset.k]: t.value }).catch(x => toast(x.message));
+});
+
+// A resume can be dropped anywhere on the page.
+const carries = e => S && [...e.dataTransfer?.types ?? []].includes('Files'), dropping = on => document.body.classList.toggle('dropping', on);
+document.addEventListener('dragover', e => { if (carries(e)) { e.preventDefault(); dropping(true); } });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropping(false); });
+document.addEventListener('drop', e => {
+  if (!carries(e)) return; e.preventDefault(); dropping(false);
+  const f = e.dataTransfer.files[0]; /\.(pdf|docx)$/i.test(f?.name ?? '') ? upload(f) : toast('Drop a PDF or Word (.docx) file.');
 });
 
 // Dropdown behavior: opens on click or arrow key, filters only while typing.
