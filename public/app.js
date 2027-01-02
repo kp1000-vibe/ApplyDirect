@@ -150,13 +150,13 @@ function premiumCard() {
 }
 function draw(note = '') {
   document.body.classList.add('found');
-  const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready), free = !!found.locked, showRest = restOpen || free;
+  const top = found.results.filter(j => j.ready), rest = found.results.filter(j => !j.ready), free = !!found.locked;
   main.innerHTML = put(h`<div class="head"><h2>${top.length ? `${plural(top.length, 'recent job')} with a hiring manager to contact` : 'No recent jobs with a hiring manager to contact yet'}</h2>
     <p class="mute small">Posted in the last 30 days, with the hiring manager's LinkedIn profile. Names come from public pages, so check the profile before you write.${S.profile ? '' : ' Add your resume to grade jobs A to F.'}</p>
     ${found.also ? h`<p class="small">${found.also}</p>` : ''}${found.place ? h`<p class="small">${found.place}</p>` : ''}${note ? h`<p>${note}</p>` : ''}${S.profile ? legend() : readBy()}${S.hosted ? '' : h`<div id="alerts">${alertBox()}</div>`}<div id="managers">${managersBar()}</div></div>
     ${groups(top)}
-    <section class="rest">${free ? rest.length ? h`<h3>More matched jobs</h3><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.</p>` : top.length ? '' : h`<p class="mute">${found.locked.count ? 'No jobs are unlocked for this search yet.' : 'Nothing matched. Try another role or a wider location.'}</p>` : rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : h`<p class="mute">${top.length ? 'That is everything found so far.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
-    ${showRest ? groups(rest) : ''}
+    <section class="rest">${rest.length ? h`<button data-act="rest" aria-expanded="${restOpen}">${restOpen ? 'Hide' : 'Find'} more matched jobs (${rest.length})</button><p class="mute small">Jobs with no hiring manager's LinkedIn yet, older than 30 days, or contract work.${!free && found.count > found.results.length ? ` The best ${found.results.length} of ${found.count.toLocaleString('en-US')} matches are listed.` : ''}</p>` : top.length ? free ? '' : h`<p class="mute">That is everything found so far.</p>` : h`<p class="mute">${found.locked?.count ? 'No jobs are unlocked for this search yet.' : 'Nothing matched. Try another role or a wider location.'}</p>`}</section>
+    ${restOpen ? groups(rest) : ''}
     ${found.locked?.count ? premiumCard() : ''}
     ${canBuy() ? h`<div class="more"><button data-act="more">Get new jobs</button><p class="mute small">Uses up to ${cost()} TheirStack credits.</p></div>` : ''}`);
 }
@@ -242,8 +242,10 @@ async function writeTo(j, c, el) {
     box.innerHTML = put(h`<p><b>Suggested approach:</b> ${advice(c)}${lead ? ` Lead with this result: ${lead}` : ''}</p>${note ? h`<p class="small mute">${note}</p>` : ''}
       <label>Subject<input data-k="emailSubject" data-draft="${o.id}" value="${o.emailSubject}"></label>
       <label>Email to ${to}<textarea data-k="emailBody" data-draft="${o.id}">${o.emailBody}</textarea></label>
-      <div class="row"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<button class="${k === 'gmail' ? 'pri' : ''}" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}">${name}</button>`)}</div>
+      <div class="row openin"><b>Open in</b>${Object.entries(MAIL).map(([k, [name]]) => h`<a class="btn ${k === 'gmail' ? 'pri' : ''}" href="#" data-act="openin" data-in="${k}" data-id="${c?.id ?? ''}" ${k === 'app' ? '' : h`target="_blank" rel="noopener noreferrer"`}>${name}</a>`)}<span class="mute small wait" role="status">Finding the email address…</span></div>
       <div class="row"><button data-act="copy">Copy email</button>${c?.linkedinUrl ? h`<a class="btn" href="${c.linkedinUrl}" target="_blank" rel="noopener">Open ${c.name.split(' ')[0]}'s LinkedIn</a>` : ''}<span class="mute small">Check it before you send it.</span></div>`);
+    // The mail links wait for the address, so the To line is never left out by clicking early.
+    const row = $('.openin', box), busyNow = finding.get(c?.id); if (busyNow) { row.inert = true; busyNow.catch(() => {}).then(() => { row.inert = false; }); }
   } catch (e) { box.innerHTML = put(h`<p class="bad">${e.message}</p>`); }
   for (const x of choices) x.removeAttribute('aria-disabled');
 }
@@ -303,16 +305,11 @@ const acts = {
   again: () => search('local'),
   async managers(b) { b.disabled = true; try { await api('POST', 'people/bulk', { ids: lacking().map(j => j.id), quick: true }); await refresh(); $('#managers').innerHTML = put(managersBar()); follow(); } catch (e) { b.disabled = false; throw e; } },
   mail: openMail,
-  async openin(b) {
-    const m = b.closest('.mail'), j = found.results.find(x => x.id === b.closest('.job').dataset.id), c = recipients(j).find(([, p]) => String(p.id) === b.dataset.id)?.[1], [name, link] = MAIL[b.dataset.in], app = b.dataset.in === 'app', where = app ? 'your email app' : name;
-    const known = () => c && j.who.emails[c.id], look = c && S.emails && !known() && (S.plan.emails.left > 0 || finding.has(c.id));
-    // The tab opens during the click, because browsers block tabs opened after waiting.
-    const tab = app ? null : window.open('', '_blank'); if (tab) { tab.opener = null; tab.document.title = `Opening ${name}`; if (look) tab.document.body.textContent = `Finding ${c.name}'s work email. ${name} opens next.`; }
-    let why = '';
-    if (look) { for (const x of m.querySelectorAll('[data-act=openin]')) x.disabled = true; try { await findEmail(j, c); } catch (e) { why = e.message; } finally { for (const x of m.querySelectorAll('[data-act=openin]')) x.disabled = false; } }
-    const to = known()?.email ?? '', url = link(encodeURIComponent(to), encodeURIComponent($('[data-k=emailSubject]', m).value), encodeURIComponent($('[data-k=emailBody]', m).value.replace(/\r?\n/g, '\r\n')));
-    if (app) location.href = url; else if (tab) tab.location.replace(url); else return toast(`Your browser blocked the ${name} tab. Allow pop-ups for this page and try again.`);
-    toast(to ? `Opening ${where}. Check the email, then send it.` : `Opening ${where} without an address. ${why || (!c ? 'Nobody is named on this job.' : known() ? 'No verified work email was found.' : S.emails ? "This month's emails are used up." : 'Email lookup is not connected.')}`);
+  // A plain link, so no browser blocks it. It is filled in at the click, with any edits made to the draft.
+  openin(b) {
+    const m = b.closest('.mail'), j = found.results.find(x => x.id === b.closest('.job').dataset.id), x = j.who.emails[b.dataset.id], [name, link] = MAIL[b.dataset.in], to = x?.email ?? '';
+    b.href = link(...[to, $('[data-k=emailSubject]', m).value, $('[data-k=emailBody]', m).value.replace(/\r?\n/g, '\r\n')].map(encodeURIComponent));
+    const where = b.dataset.in === 'app' ? 'your email app' : name; toast(to ? `Opening ${where}. Check the email, then send it.` : `Opening ${where} without an address${x ? ', because no verified work email was found' : ''}.`);
   },
   async copyaddress(b) { await navigator.clipboard.writeText(b.dataset.email); toast('Address copied'); },
   to(b) {
