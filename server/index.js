@@ -73,9 +73,10 @@ const namedTest = () => {
 const researched = id => !!get('SELECT 1 x FROM research WHERE job_id=?', id);
 /** Two people asking about the same job share one lookup. */
 const going = new Map();
-const researchPeople = (id, quick) => going.get(id) ?? going.set(id, lookUp(id, quick).finally(() => going.delete(id))).get(id);
-async function lookUp(id, quick = false) {
-  const j = await J.withDetail(must(id));
+const researchPeople = (id, quick, locked) => going.get(id) ?? going.set(id, lookUp(id, quick, locked).finally(() => going.delete(id))).get(id);
+/** "locked" is for the app's own daily picks, which are looked up before anyone may see them. */
+async function lookUp(id, quick = false, locked = false) {
+  const j = await J.withDetail(locked ? J.job(id) : must(id));
   const recruiter = serper.connected() ? findRecruiter(j) : null;
   // A job looked up before recruiters were included only needs the recruiter.
   if (quick && researched(id)) { await recruiter; return peopleOf(id); }
@@ -202,16 +203,22 @@ async function search(b) {
   results.sort((a, b) => place(a) - place(b));
   if (b.everything) results = results.map(r => ({ ...r, ready: !r.who.contract && recent(r) && !!r.who.manager?.linkedinUrl, recent: recent(r) }));
   const named = results.filter(j => recent(j) && !j.who.contract && (j.who.manager || j.who.poster)), known = { named: named.length, first: named.filter(j => j.listed).length };
-  let locked = null;
+  let locked = null, todo = null;
   if (!plan.premium()) {
     // Jobs with a hiring manager to contact are unlocked first, then ones that name who posted them. "hold" waits while new jobs are about to be fetched.
     const rank = j => j.who.contract ? 3 : recent(j) && j.who.manager?.linkedinUrl ? 0 : recent(j) && j.who.poster ? 1 : 2;
     const order = results.map((j, i) => ({ j, i, r: rank(j) })).sort((x, y) => x.r - y.r || x.i - y.i).map(x => x.j);
-    const seen = new Set((await store.alone(`unlock:${uid()}`, () => plan.open(order, b.hold > 0 && known.first < b.hold))).map(j => j.id)), hidden = results.filter(j => !seen.has(j.id));
+    // When names can be looked up, a place only goes to a recent job whose hiring manager is known.
+    const auto = serper.connected() && (await ai.aiStatus()).ok, hold = b.hold > 0 && known.first < b.hold, done = j => rank(j) === 0;
+    const seen = new Set((await store.alone(`unlock:${uid()}`, () => { if (auto) plan.freePlaces(results.filter(j => !j.who.manager?.linkedinUrl).map(j => j.id)); return plan.open(order, hold, auto ? done : undefined); })).map(j => j.id)), hidden = results.filter(j => !seen.has(j.id));
+    // Two spare jobs are looked up with the rest, because some have no findable manager. What is not needed today is ready for tomorrow.
+    const room = plan.left(), tries = room && Math.min(room + 2, plan.triesLeft());
+    todo = !auto || hold ? [] : [...results.filter(j => recent(j) && !j.who.contract && !j.who.agency && !j.who.manager && !j.who.researched).slice(0, tries).map(j => ({ id: j.id, pick: true })),
+      ...results.filter(j => seen.has(j.id) && done(j) && j.who.askRecruiter).slice(0, 10).map(j => ({ id: j.id }))];
     results = results.filter(j => seen.has(j.id));
-    locked = { count: Math.max(0, count - results.length), strong: hidden.filter(j => j.fit?.grade === 'A').length, good: hidden.filter(j => j.fit?.grade === 'B').length };
+    locked = { auto, todo: todo.length, short: auto && !hold && !todo.length ? room : 0, count: Math.max(0, count - results.length), strong: hidden.filter(j => j.fit?.grade === 'A').length, good: hidden.filter(j => j.fit?.grade === 'B').length };
   }
-  return { count, known, locked, place: placesNote(q.places), also: levelNote(q), ...split(results, b.everything) };
+  return { count, known, locked, todo, place: placesNote(q.places), also: levelNote(q), ...split(results, b.everything) };
 }
 /** Applies the named-only rule. "pending" are the best hidden jobs that have not been researched. */
 function split(all, everything = false) {
@@ -219,7 +226,7 @@ function split(all, everything = false) {
   const seen = new Set(only ? results.map(r => r.id) : []);
   return { namedOnly: only, all, results, shown: results.length, pending: all.filter(r => !seen.has(r.id) && !counts(r.contact) && !researched(r.id)).slice(0, 10).map(r => r.id) };
 }
-const listing = ({ all, ...r }) => r;
+const listing = ({ all, todo, ...r }) => r;
 async function myMatches() {
   const p = profile(); if (!p) throw bad('Add your resume first.', 409);
   const x = p.prefs;
@@ -272,9 +279,19 @@ const routes = {
     setKv(mine('weights'), w); return { weights: w };
   },
   'POST /api/search': async b => listing(await search(b)),
+  // Fills today's free places: looks up the best jobs that have no name yet, then shows the ones where a hiring manager was found.
+  'POST /api/daily': async b => {
+    const { todo } = await search(b); if (!todo?.length) return listing(await search(b));
+    const n = await store.alone(`tries:${uid()}`, () => plan.useTries(todo.filter(x => x.pick).length)), picks = todo.filter(x => x.pick).slice(0, n), list = [...picks, ...todo.filter(x => !x.pick)];
+    const back = k => k && store.alone(`tries:${uid()}`, () => plan.useTries(-k)); let problem = null;
+    try { auth.spend('managers', list.length); } catch (e) { await back(n); throw e; }
+    await J.pool(list, 5, async ({ id }) => { if (!problem) try { await researchPeople(id, true, true); } catch (e) { problem = ai.explain(e).message; } });
+    await back(picks.filter(x => !researched(x.id)).length);
+    const r = listing(await search(b)); if (problem) r.locked.todo = 0; return { ...r, problem };
+  },
   // Runs only when the user asks, because each job returned costs a TheirStack credit.
   'POST /api/theirstack': async b => {
-    if (!plan.left()) throw bad(`You have today's ${plan.DAILY} new jobs. More unlock tomorrow.`, 402);
+    if (plan.status().done) throw bad(`You have today's ${plan.DAILY} new jobs. More unlock tomorrow.`, 402);
     auth.spend('jobs', TS.PER_IMPORT); let got = null;
     try { got = await TS.importJobs({ ...asked(b), listedOnly: !!b.listedOnly, ...(b.recentOnly && { days: RECENT }) }); } finally { auth.spend('jobs', (got?.returned ?? 0) - TS.PER_IMPORT); }
     const r = await search(b), here = new Set(r.results.flatMap(j => [j.id, ...j.also.map(x => x.id)]));
@@ -427,7 +444,7 @@ const routes = {
 };
 
 // With sign-in on, or online, only what the page uses is open. The other routes change data that everyone shares.
-const SIGNED_IN = new Set(['GET /api/state', 'POST /api/resume', 'DELETE /api/profile', 'POST /api/search', 'POST /api/theirstack', 'GET /api/job', 'POST /api/people/bulk', 'POST /api/outreach', 'POST /api/people/email', 'PUT /api/outreach', 'PUT /api/alert', 'GET /api/places', 'GET /api/cv', 'POST /api/cv', 'GET /api/cv/file']);
+const SIGNED_IN = new Set(['GET /api/state', 'POST /api/resume', 'DELETE /api/profile', 'POST /api/search', 'POST /api/daily', 'POST /api/theirstack', 'GET /api/job', 'POST /api/people/bulk', 'POST /api/outreach', 'POST /api/people/email', 'PUT /api/outreach', 'PUT /api/alert', 'GET /api/places', 'GET /api/cv', 'POST /api/cv', 'GET /api/cv/file']);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const port = +process.env.PORT || 4173;
 /** Answers one request. Online, api/index.js checks the password first. */

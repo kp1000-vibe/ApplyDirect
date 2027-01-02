@@ -29,7 +29,7 @@ const searching = m => h`<div class="searching" role="status"><svg class="mark" 
 const day = d => { if (!d) return 'date not stated'; const n = Math.floor((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'posted today' : n === 1 ? 'posted yesterday' : `posted ${n} days ago`; };
 const pay = c => { if (!c) return null; const f = n => new Intl.NumberFormat('en-US', { style: 'currency', currency: c.currency || 'USD', maximumFractionDigits: 0 }).format(n); return c.min === c.max ? f(c.min) : `${f(c.min)} to ${f(c.max)}`; };
 const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
-const canBuy = () => S.theirstack.ok && S.theirstack.credits > 0 && S.plan.left !== 0;
+const canBuy = () => S.theirstack.ok && S.theirstack.credits > 0 && !S.plan.done;
 const cost = () => Math.min(S.theirstack.perSearch, S.theirstack.credits);
 
 // Sign-in. Shown only when a service is set up on the server.
@@ -77,7 +77,7 @@ async function typeExamples(i) {
 function drawTop() {
   $('#account').innerHTML = me ? put(h`<span title="${me.email ?? ''}">${me.name}</span><button class="plain" data-act="signout">Sign out</button>`) : '';
   $('#resume').innerHTML = put(S.resumeName ? h`<span title="${S.resumeName}">${S.resumeName}</span><button class="plain" data-act="cv">Build ATS resume</button><button class="plain" data-act="resume">Replace</button><button class="plain" data-act="forget">Remove</button>` : h`<button class="add" data-act="resume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.2 8.2a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.1a1.6 1.6 0 0 1-2.3-2.3l7.6-7.5"/></svg>Add your resume</button><span class="mute small dropnote">or drop a PDF or Word file here</span>`);
-  $('#hint').textContent = (!S.lasting ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies or VC-funded startups are already saved.` : S.plan.left === 0 ? `You have today's ${S.plan.daily} new jobs. More unlock tomorrow.` : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
+  $('#hint').textContent = (!S.lasting ? 'This online copy is temporary, so your resume and drafts can be cleared at any time. ' : '') + (canBuy() ? `A search uses up to ${cost()} of your ${S.theirstack.credits.toLocaleString('en-US')} TheirStack credits, and none if ${enough()} or more recent matches at public companies or VC-funded startups are already saved.` : S.plan.left === 0 ? `You have today's ${S.plan.daily} new jobs. More unlock tomorrow.` : S.plan.done ? 'Today\'s lookups are finished. More new jobs tomorrow.' : S.theirstack.ok ? 'Your TheirStack credits have run out, so only saved jobs are searched.' : `TheirStack is not connected, so few jobs will show. ${S.hosted ? '' : S.theirstack.reason}`);
 }
 const refresh = async () => { S = await api('GET', 'state'); drawTop(); };
 
@@ -115,6 +115,7 @@ function row(j) {
 const lacking = () => found.results.filter(j => j.recent && !j.who.contract && !j.who.agency && (!j.who.manager && !j.who.researched || j.who.askRecruiter)).sort((a, b) => !!a.who.manager - !!b.who.manager).slice(0, BATCH);
 function managersBar() {
   const b = S.bulk, n = found ? lacking().length : 0;
+  if (found?.locked?.auto) return ''; // the free plan looks names up by itself
   if (b.running) return busy(`Looking for hiring managers${S.serper ? ' and recruiters' : ''}: ${b.done} of ${b.total} done`);
   return h`${b.error ? h`<p class="bad small">The lookup stopped: ${b.error}</p>` : ''}${n && S.ai.ok && S.plan.jobs?.left === 0 ? h`<p class="mute small">You have used this month's ${S.plan.jobs.limit} jobs with lookups and drafts. More on ${S.plan.resets}.</p>` : n && S.ai.ok ? h`<div class="row"><button data-act="managers">Find hiring managers${S.serper ? ' and recruiters' : ''}</button><span class="mute small">Looks up the ${n === 1 ? 'next recent job' : `next ${n} recent jobs`} ${S.serper ? 'with Google results and Claude, usually under 1 cent' : 'with Claude, about $0.05 to $0.20'} each.${S.plan.jobs ? ` ${S.plan.jobs.left} of ${S.plan.jobs.limit} jobs left this month.` : ''}</span></div>` : ''}`;
 }
@@ -146,7 +147,7 @@ const groups = list => [['Public companies and VC-funded startups', j => j.liste
 /** What the free plan leaves out. Only numbers reach the page, never the hidden jobs. */
 function premiumCard() {
   const { count, strong, good } = found.locked, left = S.plan.left ?? 0, best = [strong && `${strong} graded A`, good && `${good} graded B`].filter(Boolean).join(' and ');
-  return h`<section class="premium"><h3>${plural(count, 'more matching job')} with Premium</h3>${best ? h`<p>That includes ${best}.</p>` : ''}<p class="small">The free plan unlocks ${S.plan.daily} new jobs a day, and they stay unlocked. ${left ? `You have ${left} left today.` : `You have today's ${S.plan.daily}. More unlock tomorrow.`}</p><p class="small">Premium will include ${S.plan.offer.job} jobs a month with the hiring manager, recruiter and email drafts${S.emails ? `, and ${S.plan.offer.email} verified work emails instead of ${S.plan.emails.limit}` : ''}. <b>Coming soon.</b></p></section>`;
+  return h`<section class="premium"><h3>${plural(count, 'more matching job')} with Premium</h3>${best ? h`<p>That includes ${best}.</p>` : ''}<p class="small">The free plan unlocks ${S.plan.daily} new jobs a day, each with its hiring manager and a recruiter when one can be found. They stay unlocked. ${left ? `You have ${left} left today.` : `You have today's ${S.plan.daily}. More unlock tomorrow.`}</p><p class="small">Premium will include ${S.plan.offer.job} jobs a month with the hiring manager, recruiter and email drafts${S.emails ? `, and ${S.plan.offer.email} verified work emails instead of ${S.plan.emails.limit}` : ''}. <b>Coming soon.</b></p></section>`;
 }
 function draw(note = '') {
   document.body.classList.add('found');
@@ -178,8 +179,19 @@ async function search(mode) {
       try { r = await api('POST', 'theirstack', { ...q, listedOnly: mode === 'auto' && r.known.named >= enough() }); const i = r.imported; note = i.returned ? `Added ${plural(i.shown, 'job')} and used ${plural(i.returned, 'credit')}.${i.problem ? ` The search stopped early: ${i.problem}` : ''}` : 'TheirStack had no new jobs for this search.'; }
       catch (e) { note = `No new jobs were added. ${e.message}`; if (r.locked) r = await api('POST', 'search', q); }
     }
+    // The free plan's jobs each come with a hiring manager, so names are looked up until today's places are filled.
+    for (let n = 0; r.locked?.todo && n < 9; n++) {
+      if (v !== turn) return;
+      const text = `Finding the hiring manager and recruiter for today's ${S.plan.daily} jobs`;
+      // Jobs that are ready can be used while the rest are looked up.
+      if (!r.results.some(j => j.ready)) main.innerHTML = put(searching(text)); else { if (!n) { await refresh(); if (v !== turn) return; found = r; draw(note); } $('#managers').innerHTML = put(busy(text)); }
+      try { r = await api('POST', 'daily', q); if (r.problem) note = `The name lookup stopped: ${r.problem}`; } catch (e) { note = `The name lookup stopped: ${e.message}`; break; }
+    }
     await refresh();
     if (v !== turn) return;
+    if (r.locked?.short && !note) note = `${S.plan.daily - r.locked.short} of today's ${S.plan.daily} new jobs ${S.plan.daily - r.locked.short === 1 ? 'has' : 'have'} been found with a hiring manager. ${S.plan.done ? 'More tomorrow.' : 'Try another role or location for the rest.'}`;
+    // An open draft is not closed under the person writing it.
+    if (found && $('.mail')) { $('#managers').innerHTML = put(h`<button data-act="again">Show today's new jobs</button>`); return; }
     found = r; draw(note); main.classList.add('fresh'); setTimeout(() => main.classList.remove('fresh'), 1400);
   } catch (e) { if (v === turn) main.innerHTML = put(h`<div class="empty"><h2>The search did not finish</h2><p class="bad">${e.message}</p><button data-act="again">Try again</button></div>`); }
   finally { if (v === turn) form.classList.remove('going'); }

@@ -1,8 +1,10 @@
 // The free plan unlocks a few new jobs a day. Premium shows everything. There are no payments yet, so Premium is switched on by hand.
 import { uid } from './auth.js';
-import { all, get, now, run, tx } from './db.js';
+import { all, get, kv, now, run, setKv, tx } from './db.js';
 
 export const DAILY = 3;
+/** Jobs looked up a day to fill a free plan's places. Some have no findable hiring manager, so this is higher than DAILY. */
+export const TRIES = 9;
 /** What each plan includes a month. A job counts once, at its first lookup or Claude draft. Free jobs are limited by the day instead. */
 export const MONTHLY = { free: { email: 3 }, premium: { email: 100, job: 150 } };
 run('CREATE TABLE IF NOT EXISTS monthly(user_id TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, month TEXT NOT NULL, PRIMARY KEY(user_id, kind, item))');
@@ -16,6 +18,12 @@ export function premium() {
 /** A new day starts at midnight in New York. */
 const today = () => new Date(now()).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 export const left = () => premium() ? Infinity : Math.max(0, DAILY - get('SELECT count(*) n FROM unlocked WHERE user_id=? AND day=? AND main=1', uid(), today()).n);
+const tried = () => { const t = kv(`tries:${uid()}`, null); return t?.day === today() ? t.n : 0; };
+export const triesLeft = () => Math.max(0, TRIES - tried());
+/** Reserves lookups for today, or gives some back with a negative number. Returns how many may go ahead. */
+export function useTries(n) { const ok = Math.min(n, triesLeft()); setKv(`tries:${uid()}`, { day: today(), n: Math.max(0, tried() + ok) }); return ok; }
+/** A job that turned out to have no hiring manager stays visible but gives its place back. */
+export const freePlaces = list => { for (const id of list) run('UPDATE unlocked SET main=0 WHERE user_id=? AND job_id=? AND day=? AND main=1', uid(), id, today()); };
 const month = () => today().slice(0, 7);
 const limit = kind => MONTHLY[premium() ? 'premium' : 'free'][kind] ?? Infinity;
 const monthLeft = kind => Math.max(0, limit(kind) - get('SELECT count(*) n FROM monthly WHERE user_id=? AND kind=? AND month=?', uid(), kind, month()).n);
@@ -35,16 +43,16 @@ export const giveBack = (kind, items) => { for (const i of items) run('DELETE FR
 export const usedUp = kind => `You have used this month's ${limit(kind)} ${kind === 'email' ? 'work emails' : 'jobs with lookups and drafts'}. More on ${resets()}.`;
 export function status() {
   const p = premium(), of = kind => limit(kind) === Infinity ? null : { limit: limit(kind), left: monthLeft(kind) };
-  return { premium: p, ...(!p && { daily: DAILY, left: left() }), emails: of('email'), jobs: of('job'), resets: resets(), offer: MONTHLY.premium };
+  return { premium: p, ...(!p && { daily: DAILY, left: left(), done: !left() || !triesLeft() }), emails: of('email'), jobs: of('job'), resets: resets(), offer: MONTHLY.premium };
 }
 const ids = j => [j.id, ...(j.also ?? []).map(x => x.id)];
 export const canSee = id => premium() || !!get('SELECT 1 x FROM unlocked WHERE user_id=? AND job_id=?', uid(), id);
-/** Keeps the jobs this person may see. Unless "hold" is set, today's remaining places go to the first new ones, so pass the best first. */
-export function open(jobs, hold = false) {
+/** Keeps the jobs this person may see. Unless "hold" is set, today's remaining places go to the first new ones that pass "fits", so pass the best first. */
+export function open(jobs, hold = false, fits = () => true) {
   if (premium()) return jobs;
   const mine = new Set(all('SELECT job_id FROM unlocked WHERE user_id=?', uid()).map(x => x.job_id)), day = today(); let n = hold ? 0 : left();
   return tx(() => jobs.filter(j => {
-    const known = ids(j).some(i => mine.has(i)); if (!known && n <= 0) return false;
+    const known = ids(j).some(i => mine.has(i)); if (!known && (n <= 0 || !fits(j))) return false;
     if (!known) n--;
     // The same job on another site is unlocked with it and does not use a place.
     for (const [k, i] of ids(j).entries()) if (!mine.has(i)) { mine.add(i); run('INSERT OR IGNORE INTO unlocked VALUES(?,?,?,?)', uid(), i, day, !known && !k ? 1 : 0); }
